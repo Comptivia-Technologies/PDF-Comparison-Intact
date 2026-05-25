@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+python-multipart
+pydantic
+pydantic-settings
+PyMuPDF
+imagehash>=4.3.1
+Pillow>=10.0.0
+
+# testing
+pytest
+httpx
