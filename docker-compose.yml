@@ -1,0 +1,56 @@
+services:
+  mongodb:
+    image: mongo:7
+    ports:
+      - "27017:27017"
+    volumes:
+      - ./data/mongodb:/data/db
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    env_file: .env
+    environment:
+      MONGODB_URL: mongodb://mongodb:27017
+      REDIS_URL: redis://redis:6379/0
+      WATCH_INBOX_PATH: /app/data/inbox
+      TEMPLATES_PATH: /app/data/templates
+      EXPORTS_PATH: /app/data/exports
+    volumes:
+      - ./data/inbox:/app/data/inbox
+      - ./data/templates:/app/data/templates
+      - ./data/exports:/app/data/exports
+    depends_on:
+      - mongodb
+      - redis
+    restart: unless-stopped
+
+  watcher:
+    build: ./backend
+    command: python watcher/main.py
+    env_file: .env
+    environment:
+      MONGODB_URL: mongodb://mongodb:27017
+      API_PORT: 8000
+      WATCH_INBOX_PATH: /app/data/inbox
+    volumes:
+      - ./data/inbox:/app/data/inbox
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    restart: unless-stopped

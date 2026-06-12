@@ -1,0 +1,60 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-canvas font-sans text-ink-muted antialiased;
+  }
+
+  h1, h2, h3, h4 {
+    @apply font-sans text-ink tracking-tight;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-brand px-5 py-2.5 text-sm font-semibold text-white shadow-soft transition-all hover:bg-brand-dark hover:shadow-md active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+  }
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-surface-border bg-white px-5 py-2.5 text-sm font-semibold text-ink shadow-soft transition-all hover:border-ink-faint hover:bg-surface-muted active:scale-[0.98] disabled:opacity-50;
+  }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-ink-muted transition hover:bg-canvas-dark hover:text-ink;
+  }
+  .card {
+    @apply rounded-2xl border border-surface-border bg-white p-6 shadow-card;
+  }
+  .card-interactive {
+    @apply card transition-all hover:border-brand/20 hover:shadow-elevated;
+  }
+  .input {
+    @apply w-full rounded-xl border border-surface-border bg-white px-4 py-2.5 text-sm text-ink shadow-soft placeholder:text-ink-faint transition focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand-glow;
+  }
+  .label {
+    @apply mb-2 block text-sm font-semibold text-ink;
+  }
+  .badge {
+    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold;
+  }
+  .nav-item {
+    @apply flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-ink-muted transition-all;
+  }
+  .nav-item-active {
+    @apply bg-brand-light font-semibold text-brand shadow-soft;
+  }
+  .skeleton {
+    @apply animate-pulse rounded-xl bg-canvas-dark;
+  }
+  .page-shell {
+    @apply animate-slide-up px-4 py-6 sm:px-6 lg:px-8 lg:py-8;
+  }
+  .table-shell {
+    @apply overflow-hidden rounded-2xl border border-surface-border bg-white shadow-card;
+  }
+}
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #d4d4d4; border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: #a3a3a3; }
