@@ -4,61 +4,46 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, options)
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(err.detail || 'Request failed')
+    const detail = err.detail
+    throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail) || 'Request failed')
   }
   return res.json()
 }
 
 export const api = {
-  getStats: () => request<import('../types').DashboardStats>('/dashboard/stats'),
-  getDocumentTypes: () => request<import('../types').DocumentType[]>('/document-types'),
-  getDocumentType: (id: string) => request<import('../types').DocumentType>(`/document-types/${id}`),
-  createDocumentType: (data: { name: string; slug: string; description?: string }) =>
-    request<import('../types').DocumentType>('/document-types', {
+  getTemplates: () => request<import('../types').Template[]>('/templates'),
+
+  createTemplate: (slug: string, name: string, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    const params = new URLSearchParams({ slug })
+    if (name.trim()) params.set('name', name.trim())
+    return request<import('../types').Template>(`/templates?${params}`, { method: 'POST', body: form })
+  },
+
+  getRules: (slug: string) => request<import('../types').FieldRule[]>(`/templates/${slug}/rules`),
+
+  createRule: (slug: string, data: Record<string, unknown>) =>
+    request<import('../types').FieldRule[]>(`/templates/${slug}/rules`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     }),
-  deleteDocumentType: (id: string) =>
-    request<{ ok: boolean }>(`/document-types/${id}`, { method: 'DELETE' }),
-  getRules: (typeId: string) =>
-    request<import('../types').FieldRule[]>(`/document-types/${typeId}/rules`),
-  createRule: (typeId: string, data: Record<string, unknown>) =>
-    request<import('../types').FieldRule>(`/document-types/${typeId}/rules`, {
+
+  deleteRule: (slug: string, index: number) =>
+    request<import('../types').FieldRule[]>(`/templates/${slug}/rules/${index}`, { method: 'DELETE' }),
+
+  compare: (slug: string, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return request<import('../types').ComparisonResult>(`/compare?slug=${encodeURIComponent(slug)}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    }),
-  deleteRule: (ruleId: string) =>
-    request<{ ok: boolean }>(`/rules/${ruleId}`, { method: 'DELETE' }),
-  uploadTemplate: (typeId: string, file: File) => {
-    const form = new FormData()
-    form.append('file', file)
-    return request<{ id: string; filename: string; page_count: number }>(
-      `/document-types/${typeId}/template`,
-      { method: 'POST', body: form }
-    )
+      body: form,
+    })
   },
-  getJobs: () => request<import('../types').Job[]>('/jobs'),
-  getJob: (id: string) => request<import('../types').Job>(`/jobs/${id}`),
-  getJobResult: (id: string) => request<import('../types').ComparisonResult>(`/jobs/${id}/result`),
-  compare: (documentTypeId: string, file: File) => {
-    const form = new FormData()
-    form.append('file', file)
-    return request<import('../types').Job>(
-      `/jobs/compare?document_type_id=${documentTypeId}&triggered_by=ui`,
-      { method: 'POST', body: form }
-    )
-  },
-  getSuggestions: (typeId?: string) =>
-    request<import('../types').AISuggestion[]>(
-      `/ai-suggestions${typeId ? `?document_type_id=${typeId}` : ''}`
-    ),
-  approveSuggestion: (id: string) =>
-    request<{ ok: boolean }>(`/ai-suggestions/${id}/approve`, { method: 'POST' }),
-  rejectSuggestion: (id: string) =>
-    request<{ ok: boolean }>(`/ai-suggestions/${id}/reject`, { method: 'POST' }),
-  getAuditLog: () => request<import('../types').AuditEntry[]>('/audit-log'),
-  fileUrl: (fileId: string) => `${BASE}/files/${fileId}`,
-  thumbnailUrl: (jobId: string, page: number) => `${BASE}/jobs/${jobId}/thumbnail/${page}`,
+
+  getExports: () => request<import('../types').ExportSummary[]>('/exports'),
+  getExport: (exportId: string) => request<import('../types').ComparisonResult>(`/exports/${exportId}`),
+  evidenceUrl: (exportId: string, page: number) => `${BASE}/exports/${exportId}/evidence/${page}`,
+  thumbnailUrl: (exportId: string, page: number) => `${BASE}/exports/${exportId}/thumbnail/${page}`,
 }

@@ -95,7 +95,7 @@ def _compare_image_pair(
     ref_img: Image.Image,
     inc_img: Image.Image,
     ssim_threshold: float,
-    phash_max_distance: int = 12,
+    phash_max_distance: int,
 ) -> dict[str, Any]:
     pixel_sim = _pixel_similarity(ref_img, inc_img)
     phash_dist = _phash_distance(ref_img, inc_img)
@@ -126,6 +126,28 @@ def _make_visual_diff(
         "incoming_value": incoming_value,
         "description": description,
     }
+
+
+def _append_region_diff_if_mismatch(
+    differences: list[dict[str, Any]],
+    page_num: int,
+    bbox: list[float],
+    ref_bytes: bytes,
+    inc_bytes: bytes,
+    zoom: float,
+    ssim_threshold: float,
+    phash_max: int,
+    description: str,
+    severity: str = DiffSeverity.CRITICAL.value,
+) -> None:
+    ref_img = _clip_pixmap(ref_bytes, page_num, bbox, zoom=zoom)
+    inc_img = _clip_pixmap(inc_bytes, page_num, bbox, zoom=zoom)
+    result = _compare_image_pair(ref_img, inc_img, ssim_threshold, phash_max)
+    if not result["match"]:
+        metric = f"similarity={result['pixel_similarity']}, phash_dist={result['phash_distance']}"
+        differences.append(
+            _make_visual_diff(page_num, bbox, description, metric, metric, severity=severity)
+        )
 
 
 def _get_image_blocks(page: dict[str, Any]) -> list[dict[str, Any]]:
@@ -173,17 +195,23 @@ def compare_visual(
     config: dict[str, Any],
 ) -> list[dict[str, Any]]:
     differences: list[dict[str, Any]] = []
-    ssim_threshold = float(config.get("ssim_threshold", 0.95))
+    ssim_threshold = float(config.get("ssim_threshold", 0.99))
+    phash_max = int(config.get("phash_max_distance", 4))
     compare_page_background = config.get("compare_page_background", True)
-    phash_max = int(config.get("phash_max_distance", 12))
+    compare_watermark_band = config.get("compare_watermark_band", True)
+    watermark_y0 = float(config.get("watermark_band_y_start_pct", 0.25))
+    watermark_y1 = float(config.get("watermark_band_y_end_pct", 0.75))
+    page_zoom = float(config.get("page_render_zoom", 1.25))
+    region_zoom = float(config.get("region_render_zoom", 1.5))
 
     ref_pages = {p["page_number"]: p for p in ref_parsed.get("pages", [])}
     inc_pages = {p["page_number"]: p for p in inc_parsed.get("pages", [])}
-    pages_with_image_diff: set[int] = set()
 
     for page_num in sorted(set(ref_pages) & set(inc_pages)):
         ref_page = ref_pages[page_num]
         inc_page = inc_pages[page_num]
+        page_w = ref_page.get("width", 595)
+        page_h = ref_page.get("height", 842)
         ref_images = _get_image_blocks(ref_page)
         inc_images = _get_image_blocks(inc_page)
 
@@ -205,7 +233,6 @@ def compare_visual(
 
             result = _compare_image_pair(ref_pil, inc_pil, ssim_threshold, phash_max)
             if not result["match"]:
-                pages_with_image_diff.add(page_num)
                 differences.append(
                     _make_visual_diff(
                         page_num,
@@ -217,7 +244,6 @@ def compare_visual(
                 )
 
         for ref_img in missing_ref:
-            pages_with_image_diff.add(page_num)
             differences.append(
                 _make_visual_diff(
                     page_num,
@@ -229,7 +255,6 @@ def compare_visual(
             )
 
         for inc_img in extra_inc:
-            pages_with_image_diff.add(page_num)
             differences.append(
                 _make_visual_diff(
                     page_num,
@@ -240,40 +265,44 @@ def compare_visual(
                 )
             )
 
-        # Logo/header band check when embedded images differ or ref uses vector graphics
-        if ref_images or inc_images or compare_page_background:
-            page_w = ref_page.get("width", 595)
-            page_h = ref_page.get("height", 842)
-            header_bbox = [0, 0, page_w, min(page_h * 0.18, 160)]
-            ref_header = _clip_pixmap(ref_bytes, page_num, header_bbox, zoom=1.5)
-            inc_header = _clip_pixmap(inc_bytes, page_num, header_bbox, zoom=1.5)
-            header_result = _compare_image_pair(ref_header, inc_header, ssim_threshold, phash_max)
-            header_already_flagged = any(
-                d.get("page") == page_num and d.get("layer") == "visual" for d in differences
-            )
-            if not header_result["match"] and not header_already_flagged:
-                pages_with_image_diff.add(page_num)
-                differences.append(
-                    _make_visual_diff(
-                        page_num,
-                        header_bbox,
-                        "Logo or header graphics mismatch",
-                        f"similarity={header_result['pixel_similarity']}, phash_dist={header_result['phash_distance']}",
-                        f"similarity={header_result['pixel_similarity']}, phash_dist={header_result['phash_distance']}",
-                    )
-                )
+        header_bbox = [0, 0, page_w, min(page_h * 0.18, 160)]
+        _append_region_diff_if_mismatch(
+            differences,
+            page_num,
+            header_bbox,
+            ref_bytes,
+            inc_bytes,
+            region_zoom,
+            ssim_threshold,
+            phash_max,
+            "Logo or header graphics mismatch",
+        )
 
-        if compare_page_background and page_num not in pages_with_image_diff:
-            ref_page_img = _render_page_image(ref_bytes, page_num, zoom=0.75)
-            inc_page_img = _render_page_image(inc_bytes, page_num, zoom=0.75)
+        if compare_watermark_band:
+            watermark_bbox = [0, page_h * watermark_y0, page_w, page_h * watermark_y1]
+            _append_region_diff_if_mismatch(
+                differences,
+                page_num,
+                watermark_bbox,
+                ref_bytes,
+                inc_bytes,
+                region_zoom,
+                ssim_threshold,
+                phash_max,
+                "Watermark or background graphics mismatch",
+            )
+
+        if compare_page_background:
+            ref_page_img = _render_page_image(ref_bytes, page_num, zoom=page_zoom)
+            inc_page_img = _render_page_image(inc_bytes, page_num, zoom=page_zoom)
             page_sim = _pixel_similarity(ref_page_img, inc_page_img)
             phash_dist = _phash_distance(ref_page_img, inc_page_img)
 
             if page_sim < ssim_threshold or phash_dist > phash_max:
-                page_bbox = [0, 0, ref_page.get("width", 595), ref_page.get("height", 842)]
+                page_bbox = [0, 0, page_w, page_h]
                 severity = (
                     DiffSeverity.CRITICAL.value
-                    if page_sim < ssim_threshold * 0.9
+                    if page_sim < ssim_threshold * 0.95
                     else DiffSeverity.WARNING.value
                 )
                 differences.append(
@@ -281,8 +310,8 @@ def compare_visual(
                         page_num,
                         page_bbox,
                         "Page background or graphics mismatch",
-                        f"page_similarity={round(page_sim, 4)}",
-                        f"page_similarity={round(page_sim, 4)}",
+                        f"page_similarity={round(page_sim, 4)}, phash_dist={phash_dist}",
+                        f"page_similarity={round(page_sim, 4)}, phash_dist={phash_dist}",
                         severity=severity,
                     )
                 )

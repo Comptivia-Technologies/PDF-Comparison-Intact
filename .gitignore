@@ -9,11 +9,9 @@ build/
 *.egg-info/
 .pytest_cache/
 .mypy_cache/
-data/mongodb/
 data/inbox/*
 !data/inbox/.gitkeep
-data/templates/*
-!data/templates/.gitkeep
+data/templates/**/baseline.pdf
 data/exports/*
 !data/exports/.gitkeep
 .DS_Store

@@ -3,7 +3,7 @@ from typing import Any
 
 from app.models.schemas import DiffClassification, DiffSeverity
 from app.services.comparison.visual import compare_visual
-from app.services.rules.engine import align_blocks, build_ignored_block_ids
+from app.services.rules.engine import align_blocks, compare_block_text
 
 
 def _normalize_text(text: str, ignore_case: bool, ignore_whitespace: bool) -> str:
@@ -66,8 +66,7 @@ def compare_documents(
     tolerance_pct = config.get("position_tolerance_pct", 2.0)
     layers = config.get("layers", ["text", "layout", "visual", "structural"])
 
-    ref_ignored = build_ignored_block_ids(ref_pages, rules)
-    inc_ignored = build_ignored_block_ids(inc_pages, rules)
+    normalize = lambda t: _normalize_text(t, ignore_case, ignore_whitespace)
 
     if "structural" in layers:
         if ref_parsed.get("page_count") != inc_parsed.get("page_count"):
@@ -88,28 +87,6 @@ def compare_documents(
     pairs = align_blocks(ref_pages, inc_pages)
 
     for ref_block, inc_block, page_num in pairs:
-        if ref_block["id"] in ref_ignored or (inc_block and inc_block["id"] in inc_ignored):
-            rule = ref_ignored.get(ref_block["id"]) or (inc_block and inc_ignored.get(inc_block["id"]))
-            if inc_block and ref_block.get("content") != inc_block.get("content"):
-                differences.append(
-                    {
-                        "difference_id": f"d-{uuid.uuid4().hex[:8]}",
-                        "layer": "text",
-                        "severity": DiffSeverity.IGNORED.value,
-                        "classification": DiffClassification.EXPECTED_DYNAMIC.value,
-                        "page": page_num,
-                        "bbox": inc_block.get("bbox"),
-                        "reference_value": ref_block.get("content"),
-                        "incoming_value": inc_block.get("content"),
-                        "matched_rule": {
-                            "rule_type": rule.get("rule_type") if rule else None,
-                            "pattern": rule.get("pattern") or rule.get("label") if rule else None,
-                        },
-                        "description": "Expected dynamic field change (ignored)",
-                    }
-                )
-            continue
-
         if inc_block is None:
             differences.append(
                 {
@@ -126,22 +103,9 @@ def compare_documents(
             )
             continue
 
-        ref_text = _normalize_text(ref_block.get("content", ""), ignore_case, ignore_whitespace)
-        inc_text = _normalize_text(inc_block.get("content", ""), ignore_case, ignore_whitespace)
-
-        if "text" in layers and ref_text != inc_text:
-            differences.append(
-                {
-                    "difference_id": f"d-{uuid.uuid4().hex[:8]}",
-                    "layer": "text",
-                    "severity": DiffSeverity.CRITICAL.value,
-                    "classification": DiffClassification.UNEXPECTED.value,
-                    "page": page_num,
-                    "bbox": inc_block.get("bbox"),
-                    "reference_value": ref_block.get("content"),
-                    "incoming_value": inc_block.get("content"),
-                    "description": "Unexpected text change",
-                }
+        if "text" in layers:
+            differences.extend(
+                compare_block_text(ref_block, inc_block, page_num, rules, normalize)
             )
 
         if "layout" in layers:

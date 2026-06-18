@@ -1,155 +1,115 @@
-# DocuCompare — AI-Powered PDF Comparison Platform
+# DocuCompare
 
-Enterprise-grade PDF comparison against reference templates with intelligent dynamic field exclusion, multi-layer diff analysis, and OpenAI-powered summaries.
+Folder-based PDF comparison against baseline templates. No database — everything lives under `data/`.
 
-## Features
+## What it does
 
-- Compare incoming PDFs against reference (template) PDFs
-- Configurable dynamic field rules (label, regex, bbox, AI-promoted)
-- Multi-layer comparison: text, layout, visual, structural
-- OpenAI for comparison summaries and dynamic field suggestions
-- Auto-created inbox folders per document type for folder watch
-- OCR support for scanned PDFs (Tesseract)
-- Folder watch + UI upload ingestion
-- Visual evidence overlays and detailed reports
-- MongoDB + GridFS for all persistence
+- Compare an incoming PDF to a **baseline** template PDF
+- Ignore dynamic fields via **field rules** in `rules.json` (e.g. `"Bill To"` — ignores only that field's value, even on a shared line)
+- Strict **global compare defaults** (max sensitivity): case-sensitive text, tight layout/visual thresholds
+- Visual checks: header band, **watermark/background band** (middle of page), full page, embedded images
+- Optional OpenAI summary when `OPENAI_API_KEY` is set
+- Save results to `data/exports/{export_id}/`
 
-## Quick Start (Docker)
+## Folder layout
+
+```
+data/
+  templates/{slug}/
+    baseline.pdf      # required
+    rules.json        # optional — field rules for dynamic text
+    meta.json         # optional — display name only (auto-created by UI)
+  inbox/{slug}/       # drop PDFs here, then call POST /api/inbox/process
+  exports/{export_id}/
+    result.json
+    incoming.pdf
+    evidence_page_1.png
+```
+
+See `data/templates/example/rules.json` for sample field rules. Comparison settings are **global** (in code defaults), not per-template files.
+
+## API
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/templates` | List templates |
+| POST | `/api/templates?slug=` | Upload baseline PDF (creates folder) |
+| GET | `/api/templates/{slug}/rules` | List rules |
+| POST | `/api/templates/{slug}/rules` | Add rule (writes rules.json) |
+| DELETE | `/api/templates/{slug}/rules/{index}` | Remove rule |
+| POST | `/api/compare?slug=` | Upload PDF and compare |
+| POST | `/api/inbox/process?slug=` | Process pending PDFs in `data/inbox/{slug}/` |
+| POST | `/api/inbox/process` | Process inbox for all templates |
+| GET | `/api/exports` | List saved comparisons |
+| GET | `/api/exports/{id}` | Get comparison result |
+
+Docs: http://localhost:8000/docs
+
+## Core components
+
+| Layer | Role |
+|-------|------|
+| **FastAPI** | REST API |
+| **PyMuPDF** | PDF parsing, rendering, evidence overlays |
+| **Comparison engine** | Text, layout, visual, structural diffs |
+| **Rules engine** | Dynamic field exclusion from `rules.json` |
+| **OpenAI** | Optional plain-language summary |
+| **React + Vite** | Compare UI and results viewer |
+
+## Packages
+
+**Backend:** fastapi, uvicorn, pydantic, PyMuPDF, Pillow, opencv-python-headless, imagehash, numpy, openai
+
+**Frontend:** react, react-router-dom, vite, tailwindcss, lucide-react
+
+## Run locally
+
+### 1. Setup
 
 ```bash
 cp .env.example .env
-# Add OPENAI_API_KEY to .env
+# Optional: set OPENAI_API_KEY
 
-docker compose up --build -d
-
-# UI:  http://localhost:3000
-# API: http://localhost:8000/docs
+mkdir -p data/templates/my_form
+# Or use the Templates page in the UI to upload baseline.pdf
 ```
 
-## Local Development
-
-Run the frontend, backend, and folder watcher on your machine (without Docker for those services). MongoDB is still easiest via Docker.
-
-### Prerequisites
-
-- Python 3.11+
-- Node.js 18+
-- Docker (for MongoDB, or a local MongoDB on port 27017)
-- Optional: Tesseract OCR if you compare scanned PDFs
-
-### One-time setup
-
-From the **repository root**:
+### 2. Backend
 
 ```bash
-cp .env.example .env
-```
-
-Edit `.env` for local use:
-
-- `OPENAI_API_KEY` — your OpenAI key
-- `MONGODB_URL=mongodb://localhost:27017`
-- `WATCH_INBOX_PATH=./data/inbox`
-- `TEMPLATES_PATH=./data/templates`
-- `EXPORTS_PATH=./data/exports`
-
-```bash
-# Python virtualenv (repo root or backend — pick one location)
 cd backend
 python -m venv .venv
-pip install -r requirements.txt
+.\.venv\Scripts\Activate.ps1          # Windows
+python -m pip install -r requirements.txt
 cd ..
-
-cd frontend
-npm install
-cd ..
+python -m uvicorn app.main:app --reload --port 8000 --app-dir backend
 ```
 
-Start MongoDB:
-
-```bash
-docker compose up mongodb -d
-```
-
-### Run locally (3 terminals)
-
-Use the **repository root** as the working directory so `.env` paths resolve correctly.
-
-**Terminal 1 — Backend API**
-
-```bash
-# Windows (PowerShell)
-cd backend
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-cd ..
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 --app-dir backend
-```
-
-```bash
-# macOS / Linux
-cd backend && source .venv/bin/activate && cd ..
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 --app-dir backend
-```
-
-- API: http://localhost:8000/docs
-- Health: http://localhost:8000/health
-
-**Terminal 2 — Frontend**
+### 3. Frontend
 
 ```bash
 cd frontend
+npm install
 npm run dev
 ```
 
-- UI: http://localhost:5173 (Vite dev server; proxies `/api` to the backend)
+UI: http://localhost:5173
 
-**Terminal 3 — Folder watcher**
-
-Requires the backend to be running (watcher calls the API).
+### Inbox processing (on demand)
 
 ```bash
-# Windows (PowerShell) — from repo root, venv activated
-python backend/watcher/main.py
+# Drop PDF into data/inbox/my_form/, then:
+curl -X POST "http://localhost:8000/api/inbox/process?slug=my_form"
 ```
+
+Processed files are renamed to `.pdf.processed`.
+
+## Docker
 
 ```bash
-# macOS / Linux
-python backend/watcher/main.py
+cp .env.example .env
+docker compose up --build
 ```
 
-Drop a PDF into `data/inbox/{document-type-slug}/` → automatic comparison → file renamed to `.pdf.processed`.
-
-## Usage Workflow
-
-1. **Document Types** — Create a type (inbox folder `data/inbox/{slug}/` is auto-created)
-2. **Upload Template** — Upload the reference PDF
-3. **Configure Rules** — Add dynamic field rules
-4. **Compare** — Upload via UI or drop PDF in the type's inbox folder
-5. **Review Results** — View diffs, evidence, AI summary
-6. **AI Suggestions** — Approve AI-proposed rules
-
-## Folder Watch
-
-When you create a document type with slug `insurance_claim_form`, the system creates:
-
-```
-data/inbox/insurance_claim_form/
-```
-
-With Docker, the watcher runs automatically via `docker compose`. For local dev, start it in a third terminal (see **Run locally** above).
-
-Drop a PDF into the slug folder → automatic comparison → file renamed to `.pdf.processed`.
-
-## Environment Variables
-
-| Variable | Description |
-|----------|-------------|
-| `OPENAI_API_KEY` | OpenAI API key |
-| `OPENAI_MODEL` | Model (default: gpt-4o-mini) |
-| `MONGODB_URL` | MongoDB connection string |
-| `WATCH_INBOX_PATH` | Inbox root (default: `./data/inbox`) |
-
-## Architecture
-
-See [docs/ARCHITECTURE_PLAN.md](docs/ARCHITECTURE_PLAN.md).
+- UI: http://localhost:3000
+- API: http://localhost:8000/docs

@@ -1,114 +1,190 @@
 import re
 import uuid
-from typing import Any
+from typing import Any, Callable
+
+from app.models.schemas import DiffClassification, DiffSeverity
+
+MASK = "{{}}"
+NEXT_LABEL_RE = re.compile(r"\s{2,}[A-Za-z][A-Za-z0-9 #]*\s*:")
 
 
-def _bbox_center(bbox: list[float]) -> tuple[float, float]:
-    if len(bbox) == 4:
-        x0, y0, x1, y1 = bbox
-        if x1 > x0 and y1 > y0 and (x1 - x0) < 2000:
-            return ((x0 + x1) / 2, (y0 + y1) / 2)
-        return (x0 + bbox[2] / 2, y1 + bbox[3] / 2)
-    return (0, 0)
+def normalize_rule(raw: dict[str, Any]) -> dict[str, Any]:
+    """Normalize stored rules to the field rule shape (supports legacy entries)."""
+    rule_type = raw.get("rule_type", "field")
+    if rule_type == "field":
+        field = raw.get("field") or raw.get("label")
+    elif rule_type == "label_proximity":
+        field = raw.get("label")
+    elif rule_type == "regex":
+        pattern = (raw.get("pattern") or "").strip().lstrip("^").rstrip(".*$").rstrip(":").strip()
+        field = pattern or raw.get("label")
+    else:
+        field = raw.get("field") or raw.get("label")
+
+    if not field:
+        return raw
+
+    return {
+        "rule_type": "field",
+        "field": str(field).strip().rstrip(":"),
+        "priority": raw.get("priority", 10),
+        "is_active": raw.get("is_active", True),
+    }
 
 
-def _point_in_region(point: tuple[float, float], region: list[float], page_width: float, page_height: float) -> bool:
-    cx, cy = point
-    x, y, w, h = region
-    if w <= 1 and h <= 1:
-        x, y, w, h = x * page_width, y * page_height, w * page_width, h * page_height
-    return x <= cx <= x + w and y <= cy <= y + h
-
-
-def _find_label_blocks(pages: list[dict[str, Any]], label: str) -> list[dict[str, Any]]:
-    label_lower = label.lower().strip()
-    matches = []
-    for page in pages:
-        for block in page.get("blocks", []):
-            if block.get("type") != "text":
-                continue
-            content = block.get("content", "").lower().strip().rstrip(":")
-            if label_lower in content or content in label_lower:
-                matches.append({**block, "page_number": page["page_number"]})
-    return matches
-
-
-def _find_value_near_label(
-    pages: list[dict[str, Any]], label_block: dict[str, Any], max_distance: float = 200
-) -> list[dict[str, Any]]:
-    page_num = label_block["page_number"]
-    page = next(p for p in pages if p["page_number"] == page_num)
-    lb = label_block["bbox"]
-    lx = (lb[0] + lb[2]) / 2 if len(lb) == 4 else lb[0]
-    ly = (lb[1] + lb[3]) / 2 if len(lb) == 4 else lb[1]
-    candidates = []
-    for block in page.get("blocks", []):
-        if block.get("type") != "text" or block["id"] == label_block["id"]:
+def get_field_names(rules: list[dict[str, Any]]) -> list[str]:
+    names: list[str] = []
+    seen: set[str] = set()
+    for rule in sorted((normalize_rule(r) for r in rules), key=lambda r: r.get("priority", 10)):
+        if not rule.get("is_active", True) or rule.get("rule_type") != "field":
             continue
-        bb = block["bbox"]
-        bx = (bb[0] + bb[2]) / 2 if len(bb) == 4 else bb[0]
-        by = (bb[1] + bb[3]) / 2 if len(bb) == 4 else bb[1]
-        dist = ((bx - lx) ** 2 + (by - ly) ** 2) ** 0.5
-        if dist < max_distance and (bx >= lx - 50 or by >= ly - 30):
-            candidates.append({**block, "page_number": page_num, "distance": dist})
-    candidates.sort(key=lambda c: c["distance"])
-    return candidates[:3]
+        field = rule.get("field", "").strip()
+        key = field.lower()
+        if field and key not in seen:
+            seen.add(key)
+            names.append(field)
+    return names
 
 
-def evaluate_rules_on_block(
-    block: dict[str, Any],
-    page: dict[str, Any],
+def _find_label_pos(text: str, label: str) -> int:
+    label_clean = label.strip().rstrip(":").lower()
+    lower = text.lower()
+    for variant in (label_clean + ":", label_clean):
+        pos = lower.find(variant)
+        if pos >= 0:
+            return pos
+    return -1
+
+
+def _value_end(text: str, value_start: int, boundary_labels: list[str]) -> int:
+    end = len(text)
+    for other in boundary_labels:
+        pos = _find_label_pos(text[value_start:], other)
+        if pos >= 0:
+            end = min(end, value_start + pos)
+    match = NEXT_LABEL_RE.search(text, value_start)
+    if match:
+        end = min(end, match.start())
+    return end
+
+
+def extract_field_value(text: str, field: str, boundary_labels: list[str]) -> str | None:
+    pos = _find_label_pos(text, field)
+    if pos < 0:
+        return None
+    label = field.strip().rstrip(":")
+    start = pos + len(label)
+    while start < len(text) and text[start] in ": \t":
+        start += 1
+    end = _value_end(text, start, boundary_labels)
+    return text[start:end].strip()
+
+
+def mask_ruled_fields(text: str, ruled_fields: list[str], boundary_labels: list[str]) -> str:
+    if not ruled_fields:
+        return text
+
+    spans: list[tuple[int, int]] = []
+    for field in ruled_fields:
+        pos = _find_label_pos(text, field)
+        if pos < 0:
+            continue
+        label = field.strip().rstrip(":")
+        value_start = pos + len(label)
+        while value_start < len(text) and text[value_start] in ": \t":
+            value_start += 1
+        value_end = _value_end(text, value_start, boundary_labels)
+        if value_end > value_start:
+            spans.append((value_start, value_end))
+
+    if not spans:
+        return text
+
+    spans.sort()
+    merged: list[tuple[int, int]] = []
+    for start, end in spans:
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+
+    result = text
+    for start, end in reversed(merged):
+        result = result[:start] + MASK + result[end:]
+    return result
+
+
+def compare_block_text(
+    ref_block: dict[str, Any],
+    inc_block: dict[str, Any],
+    page_num: int,
     rules: list[dict[str, Any]],
-) -> dict[str, Any] | None:
-    content = block.get("content", "")
-    page_num = page["page_number"]
-    page_w = page.get("width", 595)
-    page_h = page.get("height", 842)
-    center = _bbox_center(block.get("bbox", [0, 0, 0, 0]))
+    normalize: Callable[[str], str],
+) -> list[dict[str, Any]]:
+    ref_content = ref_block.get("content", "")
+    inc_content = inc_block.get("content", "")
+    if ref_content == inc_content:
+        return []
 
-    sorted_rules = sorted(rules, key=lambda r: r.get("priority", 10))
+    field_names = get_field_names(rules)
+    if not field_names:
+        return [
+            {
+                "difference_id": f"d-{uuid.uuid4().hex[:8]}",
+                "layer": "text",
+                "severity": DiffSeverity.CRITICAL.value,
+                "classification": DiffClassification.UNEXPECTED.value,
+                "page": page_num,
+                "bbox": inc_block.get("bbox"),
+                "reference_value": ref_content,
+                "incoming_value": inc_content,
+                "description": "Unexpected text change",
+            }
+        ]
 
-    for rule in sorted_rules:
-        if not rule.get("is_active", True):
+    boundaries = field_names
+    ref_masked = normalize(mask_ruled_fields(ref_content, field_names, boundaries))
+    inc_masked = normalize(mask_ruled_fields(inc_content, field_names, boundaries))
+
+    if ref_masked != inc_masked:
+        return [
+            {
+                "difference_id": f"d-{uuid.uuid4().hex[:8]}",
+                "layer": "text",
+                "severity": DiffSeverity.CRITICAL.value,
+                "classification": DiffClassification.UNEXPECTED.value,
+                "page": page_num,
+                "bbox": inc_block.get("bbox"),
+                "reference_value": ref_content,
+                "incoming_value": inc_content,
+                "description": "Unexpected text change",
+            }
+        ]
+
+    diffs: list[dict[str, Any]] = []
+    for field in field_names:
+        ref_val = extract_field_value(ref_content, field, boundaries)
+        inc_val = extract_field_value(inc_content, field, boundaries)
+        if ref_val is None and inc_val is None:
             continue
-        rule_type = rule.get("rule_type")
+        if ref_val != inc_val:
+            diffs.append(
+                {
+                    "difference_id": f"d-{uuid.uuid4().hex[:8]}",
+                    "layer": "text",
+                    "severity": DiffSeverity.IGNORED.value,
+                    "classification": DiffClassification.EXPECTED_DYNAMIC.value,
+                    "page": page_num,
+                    "bbox": inc_block.get("bbox"),
+                    "reference_value": ref_content,
+                    "incoming_value": inc_content,
+                    "matched_rule": {"rule_type": "field", "field": field},
+                    "description": f"Expected dynamic field change ({field})",
+                }
+            )
+            break
 
-        if rule_type == "bbox" and rule.get("page") == page_num and rule.get("region"):
-            if _point_in_region(center, rule["region"], page_w, page_h):
-                return rule
-
-        if rule_type == "regex" and rule.get("pattern"):
-            try:
-                if re.search(rule["pattern"], content, re.IGNORECASE):
-                    return rule
-            except re.error:
-                continue
-
-    return None
-
-
-def build_ignored_block_ids(
-    pages: list[dict[str, Any]], rules: list[dict[str, Any]]
-) -> dict[str, dict[str, Any]]:
-    ignored: dict[str, dict[str, Any]] = {}
-
-    for rule in sorted(rules, key=lambda r: r.get("priority", 10)):
-        if not rule.get("is_active", True):
-            continue
-        if rule.get("rule_type") == "label_proximity" and rule.get("label"):
-            for label_block in _find_label_blocks(pages, rule["label"]):
-                for value_block in _find_value_near_label(pages, label_block):
-                    ignored[value_block["id"]] = rule
-
-    for page in pages:
-        for block in page.get("blocks", []):
-            if block["id"] in ignored:
-                continue
-            matched = evaluate_rules_on_block(block, page, rules)
-            if matched:
-                ignored[block["id"]] = matched
-
-    return ignored
+    return diffs
 
 
 def align_blocks(
