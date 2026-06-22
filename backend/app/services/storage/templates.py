@@ -140,6 +140,29 @@ def create_template(slug: str, content: bytes, name: str | None = None) -> Templ
     return _template_info(slug)
 
 
+def update_baseline(slug: str, content: bytes) -> TemplateInfo:
+    slug = validate_slug(slug)
+    if not content:
+        raise HTTPException(status_code=400, detail="Empty file")
+
+    baseline = get_template_or_404(slug)
+    baseline.write_bytes(content)
+    return _template_info(slug)
+
+
+def update_template_name(slug: str, name: str) -> TemplateInfo:
+    slug = validate_slug(slug)
+    get_template_or_404(slug)
+
+    display_name = name.strip()
+    if not display_name:
+        raise HTTPException(status_code=400, detail="Display name is required")
+
+    folder = template_dir(slug)
+    (folder / META_FILENAME).write_text(json.dumps({"name": display_name}, indent=2), encoding="utf-8")
+    return _template_info(slug)
+
+
 def save_rules(slug: str, rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
     get_template_or_404(slug)
     rules_path = template_dir(slug) / RULES_FILENAME
@@ -155,14 +178,25 @@ def add_rule(slug: str, payload: FieldRuleCreate) -> list[dict[str, Any]]:
     if not field:
         raise HTTPException(status_code=400, detail="Field name is required")
 
-    rules.append(
-        {
-            "rule_type": "field",
-            "field": field,
-            "priority": payload.priority,
-            "is_active": True,
-        }
-    )
+    rule_type = (payload.rule_type or "field").strip().lower()
+    if rule_type not in ("field", "zone"):
+        raise HTTPException(status_code=400, detail="rule_type must be 'field' or 'zone'")
+
+    if rule_type == "zone" and not payload.bbox:
+        raise HTTPException(status_code=400, detail="Zone rules require a bbox [x0, y0, x1, y1]")
+
+    entry: dict[str, Any] = {
+        "rule_type": rule_type,
+        "field": field,
+        "priority": payload.priority,
+        "is_active": True,
+    }
+    if payload.page is not None:
+        entry["page"] = payload.page
+    if payload.bbox is not None:
+        entry["bbox"] = payload.bbox
+
+    rules.append(entry)
     return save_rules(slug, rules)
 
 

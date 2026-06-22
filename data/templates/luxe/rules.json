@@ -1,0 +1,8 @@
+[
+  {
+    "rule_type": "field",
+    "field": "Invoice Number",
+    "priority": 10,
+    "is_active": true
+  }
+]

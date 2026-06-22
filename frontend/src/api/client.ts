@@ -21,6 +21,25 @@ export const api = {
     return request<import('../types').Template>(`/templates?${params}`, { method: 'POST', body: form })
   },
 
+  updateBaseline: (slug: string, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return request<import('../types').Template>(`/templates/${encodeURIComponent(slug)}/baseline`, {
+      method: 'PUT',
+      body: form,
+    })
+  },
+
+  updateTemplateName: (slug: string, name: string) =>
+    request<import('../types').Template>(`/templates/${encodeURIComponent(slug)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    }),
+
+  baselineThumbnailUrl: (slug: string, page: number, cacheBust?: number) =>
+    `${BASE}/templates/${encodeURIComponent(slug)}/baseline/thumbnail/${page}${cacheBust ? `?t=${cacheBust}` : ''}`,
+
   getRules: (slug: string) => request<import('../types').FieldRule[]>(`/templates/${slug}/rules`),
 
   createRule: (slug: string, data: Record<string, unknown>) =>

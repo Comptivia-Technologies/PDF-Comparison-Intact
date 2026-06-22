@@ -34,11 +34,15 @@ class ComparisonConfig(BaseModel):
 
 class RuleType(str, Enum):
     FIELD = "field"
+    ZONE = "zone"
 
 
 class FieldRuleCreate(BaseModel):
     field: str
     priority: int = 10
+    rule_type: str = "field"
+    page: int | None = None
+    bbox: list[float] | None = None
 
 
 class FieldRule(BaseModel):
@@ -46,6 +50,8 @@ class FieldRule(BaseModel):
     field: str
     priority: int = 10
     is_active: bool = True
+    page: int | None = None
+    bbox: list[float] | None = None
 
 
 class TemplateInfo(BaseModel):
@@ -54,6 +60,10 @@ class TemplateInfo(BaseModel):
     baseline_path: str
     inbox_path: str
     rules_count: int = 0
+
+
+class TemplateNameUpdate(BaseModel):
+    name: str
 
 
 class ExportSummary(BaseModel):

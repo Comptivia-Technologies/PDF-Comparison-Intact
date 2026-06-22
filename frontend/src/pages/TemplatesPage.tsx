@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Plus, Trash2, Upload, FolderOpen, Tag } from 'lucide-react'
+import { Plus, Trash2, Upload, FolderOpen, Tag, FileText, Pencil } from 'lucide-react'
 import { api } from '../api/client'
 import type { FieldRule, Template } from '../types'
-import { PageHeader, LoadingSpinner, EmptyState } from '../components/UI'
+import { PageHeader, LoadingSpinner, EmptyState, ConfirmModal } from '../components/UI'
 
 export default function TemplatesPage() {
   const [templates, setTemplates] = useState<Template[]>([])
@@ -16,7 +16,18 @@ export default function TemplatesPage() {
   const [newField, setNewField] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [baselinePreviewVersion, setBaselinePreviewVersion] = useState(0)
+  const [editingName, setEditingName] = useState(false)
+  const [editName, setEditName] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
+  const baselineFileRef = useRef<HTMLInputElement>(null)
+  const [confirmModal, setConfirmModal] = useState<{
+    title: string
+    message: string
+    confirmLabel: string
+    variant?: 'default' | 'danger'
+    onConfirm: () => void | Promise<void>
+  } | null>(null)
 
   const loadTemplates = () => api.getTemplates().then(setTemplates)
 
@@ -25,8 +36,14 @@ export default function TemplatesPage() {
   }, [])
 
   useEffect(() => {
-    if (selected) api.getRules(selected.slug).then(setRules)
-    else setRules([])
+    if (selected) {
+      api.getRules(selected.slug).then(setRules)
+      setEditName(selected.name)
+      setEditingName(false)
+      setBaselinePreviewVersion((v) => v + 1)
+    } else {
+      setRules([])
+    }
   }, [selected])
 
   const handleCreateTemplate = async () => {
@@ -65,12 +82,77 @@ export default function TemplatesPage() {
     }
   }
 
-  const handleDeleteRule = async (index: number) => {
-    if (!selected || !confirm('Delete this rule?')) return
-    const updated = await api.deleteRule(selected.slug, index)
-    setRules(updated)
-    await loadTemplates()
-    setSelected((prev) => (prev ? { ...prev, rules_count: updated.length } : prev))
+  const handleDeleteRule = (index: number) => {
+    if (!selected) return
+    const rule = rules[index]
+    setConfirmModal({
+      title: 'Delete rule',
+      message: rule ? `Remove the "${rule.field}" field rule?` : 'Delete this rule?',
+      confirmLabel: 'Delete',
+      variant: 'danger',
+      onConfirm: async () => {
+        setSaving(true)
+        setError('')
+        try {
+          const updated = await api.deleteRule(selected.slug, index)
+          setRules(updated)
+          await loadTemplates()
+          setSelected((prev) => (prev ? { ...prev, rules_count: updated.length } : prev))
+          setConfirmModal(null)
+        } catch (e) {
+          setError(e instanceof Error ? e.message : 'Failed to delete rule')
+        } finally {
+          setSaving(false)
+        }
+      },
+    })
+  }
+
+  const handleBaselineFileSelected = (file: File) => {
+    setConfirmModal({
+      title: 'Replace baseline PDF',
+      message: `Replace the baseline with "${file.name}"? Future comparisons will use the new file. Field rules are kept.`,
+      confirmLabel: 'Replace',
+      onConfirm: async () => {
+        if (!selected) return
+        setSaving(true)
+        setError('')
+        try {
+          const updated = await api.updateBaseline(selected.slug, file)
+          await loadTemplates()
+          setSelected(updated)
+          setBaselinePreviewVersion((v) => v + 1)
+          setConfirmModal(null)
+        } catch (e) {
+          setError(e instanceof Error ? e.message : 'Failed to replace baseline')
+        } finally {
+          setSaving(false)
+          if (baselineFileRef.current) baselineFileRef.current.value = ''
+        }
+      },
+    })
+  }
+
+  const closeConfirmModal = () => {
+    if (saving) return
+    setConfirmModal(null)
+    if (baselineFileRef.current) baselineFileRef.current.value = ''
+  }
+
+  const handleSaveName = async () => {
+    if (!selected || !editName.trim()) return
+    setSaving(true)
+    setError('')
+    try {
+      const updated = await api.updateTemplateName(selected.slug, editName.trim())
+      await loadTemplates()
+      setSelected(updated)
+      setEditingName(false)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to update name')
+    } finally {
+      setSaving(false)
+    }
   }
 
   if (loading) return <div className="page-shell"><LoadingSpinner /></div>
@@ -119,10 +201,83 @@ export default function TemplatesPage() {
           ) : (
             <div className="mx-auto max-w-2xl space-y-6">
               <div className="card">
-                <h2 className="text-lg font-bold">{selected.name}</h2>
-                <p className="mt-1 text-sm text-ink-muted">Slug: {selected.slug}</p>
-                <p className="mt-2 text-xs text-ink-faint break-all">Baseline: {selected.baseline_path}</p>
-                <p className="text-xs text-ink-faint break-all">Inbox: {selected.inbox_path}</p>
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    {editingName ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          className="input max-w-xs"
+                          value={editName}
+                          onChange={(e) => setEditName(e.target.value)}
+                        />
+                        <button className="btn-primary" disabled={saving || !editName.trim()} onClick={handleSaveName}>
+                          Save
+                        </button>
+                        <button
+                          className="btn-secondary"
+                          onClick={() => {
+                            setEditingName(false)
+                            setEditName(selected.name)
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-lg font-bold">{selected.name}</h2>
+                        <button
+                          className="btn-ghost p-1.5 text-ink-muted"
+                          title="Edit display name"
+                          onClick={() => setEditingName(true)}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                      </div>
+                    )}
+                    <p className="mt-1 text-sm text-ink-muted">Slug: {selected.slug}</p>
+                    <p className="mt-2 text-xs text-ink-faint break-all">Baseline: {selected.baseline_path}</p>
+                    <p className="text-xs text-ink-faint break-all">Inbox: {selected.inbox_path}</p>
+                  </div>
+                </div>
+
+                <div className="mt-5 border-t border-surface-border pt-5">
+                  <div className="flex items-center gap-2">
+                    <FileText className="h-4 w-4 text-brand" />
+                    <h3 className="font-bold">Baseline PDF</h3>
+                  </div>
+                  <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-start">
+                    <img
+                      src={api.baselineThumbnailUrl(selected.slug, 1, baselinePreviewVersion)}
+                      alt="Baseline preview"
+                      className="max-h-48 rounded-lg border border-surface-border bg-white shadow-soft"
+                    />
+                    <div className="space-y-3">
+                      <p className="text-sm text-ink-muted">
+                        Upload a new PDF to replace the baseline. Field rules are kept.
+                      </p>
+                      <button
+                        type="button"
+                        className="btn-secondary flex items-center gap-2"
+                        disabled={saving}
+                        onClick={() => baselineFileRef.current?.click()}
+                      >
+                        <Upload className="h-4 w-4" />
+                        Replace baseline PDF
+                      </button>
+                      <input
+                        ref={baselineFileRef}
+                        type="file"
+                        accept=".pdf"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0]
+                          if (file) handleBaselineFileSelected(file)
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <div className="card">
@@ -132,7 +287,8 @@ export default function TemplatesPage() {
                   <span className="badge bg-canvas-dark text-ink-muted">{rules.length}</span>
                 </div>
                 <p className="mt-2 text-sm text-ink-muted">
-                  Ignore changes to the value after each field label (even on the same line as other fields).
+                  Ignore changes to the value after each field label. Values stop at the next detected label
+                  (colon or double-space). For hard layouts, add a zone rule in rules.json with bbox.
                 </p>
 
                 {rules.length === 0 ? (
@@ -144,6 +300,14 @@ export default function TemplatesPage() {
                         <div>
                           <span className="badge bg-brand-light text-brand mr-2">{r.rule_type}</span>
                           <span className="text-sm font-medium">{r.field}</span>
+                          {r.page != null && (
+                            <span className="ml-2 text-xs text-ink-faint">page {r.page}</span>
+                          )}
+                          {r.bbox && (
+                            <span className="ml-2 text-xs text-ink-faint font-mono">
+                              [{r.bbox.map((n) => Math.round(n)).join(', ')}]
+                            </span>
+                          )}
                           <span className="ml-2 text-xs text-ink-faint">priority {r.priority}</span>
                         </div>
                         <button className="btn-ghost p-2 text-brand" onClick={() => handleDeleteRule(i)}>
@@ -218,6 +382,17 @@ export default function TemplatesPage() {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={confirmModal !== null}
+        title={confirmModal?.title ?? ''}
+        message={confirmModal?.message ?? ''}
+        confirmLabel={confirmModal?.confirmLabel ?? 'Confirm'}
+        variant={confirmModal?.variant}
+        loading={saving}
+        onConfirm={() => confirmModal?.onConfirm()}
+        onCancel={closeConfirmModal}
+      />
     </div>
   )
 }

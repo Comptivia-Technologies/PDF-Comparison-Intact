@@ -123,3 +123,59 @@ export function SkeletonGrid({ count = 4 }: { count?: number }) {
     </div>
   )
 }
+
+export function ConfirmModal({
+  open,
+  title,
+  message,
+  confirmLabel = 'Confirm',
+  cancelLabel = 'Cancel',
+  variant = 'default',
+  loading = false,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean
+  title: string
+  message: string
+  confirmLabel?: string
+  cancelLabel?: string
+  variant?: 'default' | 'danger'
+  loading?: boolean
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  if (!open) return null
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4 backdrop-blur-sm"
+      onClick={loading ? undefined : onCancel}
+    >
+      <div
+        className="card w-full max-w-md shadow-elevated"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="confirm-modal-title"
+      >
+        <h2 id="confirm-modal-title" className="text-lg font-bold">
+          {title}
+        </h2>
+        <p className="mt-2 text-sm text-ink-muted">{message}</p>
+        <div className="mt-6 flex gap-3">
+          <button className="btn-secondary flex-1" disabled={loading} onClick={onCancel}>
+            {cancelLabel}
+          </button>
+          <button
+            className={`flex-1 ${variant === 'danger' ? 'btn-primary' : 'btn-primary'}`}
+            disabled={loading}
+            onClick={onConfirm}
+          >
+            {loading ? 'Working…' : confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

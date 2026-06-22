@@ -1,12 +1,29 @@
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 
-from app.models.schemas import ComparisonResult, ExportSummary, FieldRule, FieldRuleCreate, InboxProcessResult, TemplateInfo
+from app.models.schemas import (
+    ComparisonResult,
+    ExportSummary,
+    FieldRule,
+    FieldRuleCreate,
+    InboxProcessResult,
+    TemplateInfo,
+    TemplateNameUpdate,
+)
 from app.services.compare_runner import run_comparison
 from app.services.inbox_processor import process_inbox
 from app.services.parsing.pdf_parser import render_page_thumbnail
 from app.services.storage.exports import export_file_path, list_exports, load_export
-from app.services.storage.templates import add_rule, create_template, delete_rule, list_templates, load_rules
+from app.services.storage.templates import (
+    add_rule,
+    create_template,
+    delete_rule,
+    list_templates,
+    load_baseline,
+    load_rules,
+    update_baseline,
+    update_template_name,
+)
 
 router = APIRouter()
 
@@ -24,6 +41,24 @@ async def upload_template(
 ):
     content = await file.read()
     return create_template(slug, content, name)
+
+
+@router.put("/templates/{slug}/baseline", response_model=TemplateInfo)
+async def replace_baseline(slug: str, file: UploadFile = File(...)):
+    content = await file.read()
+    return update_baseline(slug, content)
+
+
+@router.patch("/templates/{slug}", response_model=TemplateInfo)
+async def rename_template(slug: str, payload: TemplateNameUpdate):
+    return update_template_name(slug, payload.name)
+
+
+@router.get("/templates/{slug}/baseline/thumbnail/{page}")
+async def get_baseline_thumbnail(slug: str, page: int):
+    baseline = load_baseline(slug)
+    thumb = render_page_thumbnail(baseline, page)
+    return Response(content=thumb, media_type="image/png")
 
 
 @router.get("/templates/{slug}/rules", response_model=list[FieldRule])

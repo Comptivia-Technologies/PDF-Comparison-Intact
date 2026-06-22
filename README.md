@@ -5,7 +5,39 @@ Folder-based PDF comparison against baseline templates. No database — everythi
 ## What it does
 
 - Compare an incoming PDF to a **baseline** template PDF
-- Ignore dynamic fields via **field rules** in `rules.json` (e.g. `"Bill To"` — ignores only that field's value, even on a shared line)
+- Ignore dynamic fields via **field rules** in `rules.json` — values are masked only until the next detected label (colon or double-space). Optional **zone rules** with `bbox` for hard layouts.
+
+### rules.json examples
+
+**Field rule** — ignore only that label's value:
+
+```json
+{ "rule_type": "field", "field": "Invoice Number", "priority": 10 }
+```
+
+**Field rule with bbox** — apply only when text block overlaps the region:
+
+```json
+{
+  "rule_type": "field",
+  "field": "Customer",
+  "page": 1,
+  "bbox": [80, 300, 250, 330],
+  "priority": 10
+}
+```
+
+**Zone rule** — ignore any text change inside the bbox (edit in JSON; UI shows zone rules):
+
+```json
+{
+  "rule_type": "zone",
+  "field": "Customer",
+  "page": 1,
+  "bbox": [80, 300, 250, 330],
+  "priority": 10
+}
+```
 - Strict **global compare defaults** (max sensitivity): case-sensitive text, tight layout/visual thresholds
 - Visual checks: header band, **watermark/background band** (middle of page), full page, embedded images
 - Optional OpenAI summary when `OPENAI_API_KEY` is set
@@ -26,7 +58,7 @@ data/
     evidence_page_1.png
 ```
 
-See `data/templates/example/rules.json` for sample field rules. Comparison settings are **global** (in code defaults), not per-template files.
+See `rules.json` examples above. Comparison settings are **global** (in code defaults), not per-template files.
 
 ## API
 
@@ -34,6 +66,9 @@ See `data/templates/example/rules.json` for sample field rules. Comparison setti
 |--------|----------|-------------|
 | GET | `/api/templates` | List templates |
 | POST | `/api/templates?slug=` | Upload baseline PDF (creates folder) |
+| PUT | `/api/templates/{slug}/baseline` | Replace baseline PDF |
+| PATCH | `/api/templates/{slug}` | Update display name |
+| GET | `/api/templates/{slug}/baseline/thumbnail/{page}` | Baseline page preview |
 | GET | `/api/templates/{slug}/rules` | List rules |
 | POST | `/api/templates/{slug}/rules` | Add rule (writes rules.json) |
 | DELETE | `/api/templates/{slug}/rules/{index}` | Remove rule |

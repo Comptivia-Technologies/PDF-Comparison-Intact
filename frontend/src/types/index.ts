@@ -11,6 +11,8 @@ export interface FieldRule {
   field: string
   priority: number
   is_active?: boolean
+  page?: number | null
+  bbox?: number[] | null
 }
 
 export interface ExportSummary {
