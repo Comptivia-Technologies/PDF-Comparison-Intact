@@ -54,6 +54,21 @@ class FieldRule(BaseModel):
     bbox: list[float] | None = None
 
 
+class RuleSuggestion(BaseModel):
+    field: str
+    reason: str | None = None
+    confidence: float | None = None
+    page: int | None = None
+    sample_value: str | None = None
+    source: str = "heuristic"
+
+
+class RuleSuggestResponse(BaseModel):
+    source: str
+    discovered_count: int
+    suggestions: list[RuleSuggestion]
+
+
 class TemplateInfo(BaseModel):
     slug: str
     name: str

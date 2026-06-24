@@ -1,5 +1,13 @@
 const BASE = '/api'
 
+function imageQuery(zoom?: number, cacheBust?: number): string {
+  const params = new URLSearchParams()
+  if (zoom != null) params.set('zoom', String(zoom))
+  if (cacheBust != null) params.set('t', String(cacheBust))
+  const q = params.toString()
+  return q ? `?${q}` : ''
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, options)
   if (!res.ok) {
@@ -8,6 +16,48 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail) || 'Request failed')
   }
   return res.json()
+}
+
+function compareWithProgress(
+  slug: string,
+  file: File,
+  onProgress?: (pct: number, phase: 'upload' | 'processing') => void,
+): Promise<import('../types').ComparisonResult> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    const form = new FormData()
+    form.append('file', file)
+    const url = `${BASE}/compare?slug=${encodeURIComponent(slug)}`
+
+    xhr.upload.addEventListener('progress', (e) => {
+      if (e.lengthComputable && onProgress) {
+        onProgress(Math.round((e.loaded / e.total) * 85), 'upload')
+      }
+    })
+
+    xhr.addEventListener('load', () => {
+      if (onProgress) onProgress(100, 'processing')
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText))
+        } catch {
+          reject(new Error('Invalid response from server'))
+        }
+      } else {
+        try {
+          const err = JSON.parse(xhr.responseText)
+          reject(new Error(typeof err.detail === 'string' ? err.detail : 'Comparison failed'))
+        } catch {
+          reject(new Error(xhr.statusText || 'Comparison failed'))
+        }
+      }
+    })
+
+    xhr.addEventListener('error', () => reject(new Error('Network error during upload')))
+    xhr.open('POST', url)
+    xhr.send(form)
+    if (onProgress) onProgress(5, 'upload')
+  })
 }
 
 export const api = {
@@ -37,8 +87,14 @@ export const api = {
       body: JSON.stringify({ name }),
     }),
 
-  baselineThumbnailUrl: (slug: string, page: number, cacheBust?: number) =>
-    `${BASE}/templates/${encodeURIComponent(slug)}/baseline/thumbnail/${page}${cacheBust ? `?t=${cacheBust}` : ''}`,
+  getBaselinePages: (slug: string) =>
+    request<{ page_count: number }>(`/templates/${encodeURIComponent(slug)}/baseline/pages`),
+
+  getExportPages: (exportId: string) =>
+    request<{ page_count: number }>(`/exports/${encodeURIComponent(exportId)}/pages`),
+
+  baselineThumbnailUrl: (slug: string, page: number, zoom = 1, cacheBust?: number) =>
+    `${BASE}/templates/${encodeURIComponent(slug)}/baseline/thumbnail/${page}${imageQuery(zoom, cacheBust)}`,
 
   getRules: (slug: string) => request<import('../types').FieldRule[]>(`/templates/${slug}/rules`),
 
@@ -52,6 +108,11 @@ export const api = {
   deleteRule: (slug: string, index: number) =>
     request<import('../types').FieldRule[]>(`/templates/${slug}/rules/${index}`, { method: 'DELETE' }),
 
+  suggestRules: (slug: string) =>
+    request<import('../types').RuleSuggestResponse>(`/templates/${encodeURIComponent(slug)}/rules/suggest`, {
+      method: 'POST',
+    }),
+
   compare: (slug: string, file: File) => {
     const form = new FormData()
     form.append('file', file)
@@ -61,8 +122,12 @@ export const api = {
     })
   },
 
+  compareWithProgress,
+
   getExports: () => request<import('../types').ExportSummary[]>('/exports'),
   getExport: (exportId: string) => request<import('../types').ComparisonResult>(`/exports/${exportId}`),
-  evidenceUrl: (exportId: string, page: number) => `${BASE}/exports/${exportId}/evidence/${page}`,
-  thumbnailUrl: (exportId: string, page: number) => `${BASE}/exports/${exportId}/thumbnail/${page}`,
+  evidenceUrl: (exportId: string, page: number, zoom = 1.5) =>
+    `${BASE}/exports/${exportId}/evidence/${page}${imageQuery(zoom)}`,
+  thumbnailUrl: (exportId: string, page: number, zoom = 1) =>
+    `${BASE}/exports/${exportId}/thumbnail/${page}${imageQuery(zoom)}`,
 }

@@ -1,5 +1,5 @@
 from fastapi import APIRouter, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import Response
 
 from app.models.schemas import (
     ComparisonResult,
@@ -7,12 +7,14 @@ from app.models.schemas import (
     FieldRule,
     FieldRuleCreate,
     InboxProcessResult,
+    RuleSuggestResponse,
     TemplateInfo,
     TemplateNameUpdate,
 )
 from app.services.compare_runner import run_comparison
 from app.services.inbox_processor import process_inbox
-from app.services.parsing.pdf_parser import render_page_thumbnail
+from app.services.parsing.pdf_parser import pdf_page_count, render_page_thumbnail, render_page_with_overlays
+from app.services.rules.suggestions import suggest_rules_for_template
 from app.services.storage.exports import export_file_path, list_exports, load_export
 from app.services.storage.templates import (
     add_rule,
@@ -55,10 +57,16 @@ async def rename_template(slug: str, payload: TemplateNameUpdate):
 
 
 @router.get("/templates/{slug}/baseline/thumbnail/{page}")
-async def get_baseline_thumbnail(slug: str, page: int):
+async def get_baseline_thumbnail(slug: str, page: int, zoom: float = 1.0):
     baseline = load_baseline(slug)
-    thumb = render_page_thumbnail(baseline, page)
+    thumb = render_page_thumbnail(baseline, page, zoom=zoom)
     return Response(content=thumb, media_type="image/png")
+
+
+@router.get("/templates/{slug}/baseline/pages")
+async def get_baseline_pages(slug: str):
+    baseline = load_baseline(slug)
+    return {"page_count": pdf_page_count(baseline)}
 
 
 @router.get("/templates/{slug}/rules", response_model=list[FieldRule])
@@ -69,6 +77,11 @@ async def get_rules(slug: str):
 @router.post("/templates/{slug}/rules", response_model=list[FieldRule])
 async def create_rule(slug: str, payload: FieldRuleCreate):
     return add_rule(slug, payload)
+
+
+@router.post("/templates/{slug}/rules/suggest", response_model=RuleSuggestResponse)
+async def suggest_rules(slug: str):
+    return await suggest_rules_for_template(slug)
 
 
 @router.delete("/templates/{slug}/rules/{index}", response_model=list[FieldRule])
@@ -101,13 +114,25 @@ async def get_export(export_id: str):
 
 
 @router.get("/exports/{export_id}/evidence/{page}")
-async def get_evidence(export_id: str, page: int):
-    path = export_file_path(export_id, f"evidence_page_{page}.png")
-    return FileResponse(path, media_type="image/png")
+async def get_evidence(export_id: str, page: int, zoom: float = 1.5):
+    incoming = export_file_path(export_id, "incoming.pdf")
+    data = load_export(export_id)
+    diffs = [
+        d for d in data.get("differences", [])
+        if d.get("page") == page and d.get("severity") != "ignored"
+    ]
+    png = render_page_with_overlays(incoming.read_bytes(), page, diffs, zoom=zoom)
+    return Response(content=png, media_type="image/png")
 
 
 @router.get("/exports/{export_id}/thumbnail/{page}")
-async def get_thumbnail(export_id: str, page: int):
+async def get_thumbnail(export_id: str, page: int, zoom: float = 1.0):
     incoming = export_file_path(export_id, "incoming.pdf")
-    thumb = render_page_thumbnail(incoming.read_bytes(), page)
+    thumb = render_page_thumbnail(incoming.read_bytes(), page, zoom=zoom)
     return Response(content=thumb, media_type="image/png")
+
+
+@router.get("/exports/{export_id}/pages")
+async def get_export_pages(export_id: str):
+    incoming = export_file_path(export_id, "incoming.pdf")
+    return {"page_count": pdf_page_count(incoming.read_bytes())}

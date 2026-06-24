@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
-import { Upload, CheckCircle2, ArrowRight, FolderOpen } from 'lucide-react'
+import { Upload, CheckCircle2, ArrowRight, FolderOpen, FileText, X } from 'lucide-react'
 import { api } from '../api/client'
 import type { Template } from '../types'
 import { PageHeader, LoadingSpinner, EmptyState } from '../components/UI'
@@ -9,9 +9,12 @@ export default function ComparePage() {
   const [templates, setTemplates] = useState<Template[]>([])
   const [selectedSlug, setSelectedSlug] = useState('')
   const [file, setFile] = useState<File | null>(null)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+  const [progress, setProgress] = useState(0)
+  const [progressPhase, setProgressPhase] = useState<'upload' | 'processing'>('upload')
   const [error, setError] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const navigate = useNavigate()
@@ -23,24 +26,52 @@ export default function ComparePage() {
     }).finally(() => setLoading(false))
   }, [])
 
+  useEffect(() => {
+    if (!file) {
+      setPreviewUrl(null)
+      return
+    }
+    const url = URL.createObjectURL(file)
+    setPreviewUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [file])
+
+  const setPdfFile = (f: File | null) => {
+    if (f && f.type !== 'application/pdf') return
+    setFile(f)
+    setError('')
+  }
+
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault()
     setDragging(false)
     const f = e.dataTransfer.files[0]
-    if (f?.type === 'application/pdf') setFile(f)
+    if (f?.type === 'application/pdf') setPdfFile(f)
+  }
+
+  const clearFile = (e: React.MouseEvent) => {
+    e.stopPropagation()
+    setFile(null)
+    if (inputRef.current) inputRef.current.value = ''
   }
 
   const handleCompare = async () => {
     if (!file || !selectedSlug) return
     setSubmitting(true)
     setError('')
+    setProgress(0)
+    setProgressPhase('upload')
     try {
-      const result = await api.compare(selectedSlug, file)
+      const result = await api.compareWithProgress(selectedSlug, file, (pct, phase) => {
+        setProgress(pct)
+        setProgressPhase(phase)
+      })
       navigate(`/results/${result.export_id}`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Comparison failed')
     } finally {
       setSubmitting(false)
+      setProgress(0)
     }
   }
 
@@ -62,7 +93,7 @@ export default function ComparePage() {
           />
         </div>
       ) : (
-        <div className="mx-auto max-w-2xl space-y-5">
+        <div className="mx-auto max-w-3xl space-y-5">
           <div className="card">
             <label className="label">Template</label>
             <select className="input" value={selectedSlug} onChange={(e) => setSelectedSlug(e.target.value)}>
@@ -84,14 +115,24 @@ export default function ComparePage() {
             onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
             onDragLeave={() => setDragging(false)}
             onDrop={handleDrop}
-            onClick={() => inputRef.current?.click()}
+            onClick={() => !file && inputRef.current?.click()}
           >
-            <input ref={inputRef} type="file" accept=".pdf" className="hidden" onChange={(e) => setFile(e.target.files?.[0] || null)} />
-            <div className="flex flex-col items-center px-6 py-14">
+            <input ref={inputRef} type="file" accept=".pdf" className="hidden" onChange={(e) => setPdfFile(e.target.files?.[0] || null)} />
+            <div className="flex flex-col items-center px-6 py-10">
               {file ? (
                 <>
-                  <CheckCircle2 className="h-10 w-10 text-emerald-600" />
-                  <p className="mt-4 font-bold text-ink">{file.name}</p>
+                  <div className="flex w-full items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <CheckCircle2 className="h-8 w-8 text-emerald-600" />
+                      <div>
+                        <p className="font-bold text-ink">{file.name}</p>
+                        <p className="text-xs text-ink-muted">{(file.size / 1024).toFixed(1)} KB</p>
+                      </div>
+                    </div>
+                    <button type="button" className="btn-ghost p-2" onClick={clearFile} aria-label="Remove file">
+                      <X className="h-5 w-5" />
+                    </button>
+                  </div>
                 </>
               ) : (
                 <>
@@ -103,7 +144,38 @@ export default function ComparePage() {
             </div>
           </div>
 
-          {error && <div className="rounded-xl border border-brand/20 bg-brand-light px-4 py-3 text-sm text-brand">{error}</div>}
+          {file && previewUrl && (
+            <div className="card p-0 overflow-hidden">
+              <div className="flex items-center gap-2 border-b border-surface-border px-4 py-3">
+                <FileText className="h-4 w-4 text-brand" />
+                <span className="text-sm font-semibold">Preview before compare</span>
+              </div>
+              <iframe
+                src={previewUrl}
+                title="PDF preview"
+                className="h-[480px] w-full border-0 bg-neutral-100"
+              />
+            </div>
+          )}
+
+          {submitting && (
+            <div className="card">
+              <div className="flex items-center justify-between text-sm">
+                <span className="font-medium text-ink">
+                  {progressPhase === 'upload' ? 'Uploading PDF…' : 'Running comparison…'}
+                </span>
+                <span className="text-ink-muted">{progress}%</span>
+              </div>
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-canvas-dark">
+                <div
+                  className="h-full rounded-full bg-brand transition-all duration-300"
+                  style={{ width: `${progress}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {error && <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
 
           <button className="btn-primary w-full py-3.5" disabled={!file || !selectedSlug || submitting} onClick={handleCompare}>
             {submitting ? 'Comparing…' : 'Run comparison'}

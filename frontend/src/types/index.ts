@@ -15,6 +15,21 @@ export interface FieldRule {
   bbox?: number[] | null
 }
 
+export interface RuleSuggestion {
+  field: string
+  reason?: string | null
+  confidence?: number | null
+  page?: number | null
+  sample_value?: string | null
+  source: string
+}
+
+export interface RuleSuggestResponse {
+  source: string
+  discovered_count: number
+  suggestions: RuleSuggestion[]
+}
+
 export interface ExportSummary {
   export_id: string
   slug: string | null

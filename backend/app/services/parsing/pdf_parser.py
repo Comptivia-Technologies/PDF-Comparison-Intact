@@ -148,6 +148,23 @@ def _extract_text_blocks(page: fitz.Page, page_num: int) -> list[dict[str, Any]]
     return _merge_row_blocks(blocks)
 
 
+def pdf_page_count(content: bytes) -> int:
+    doc = fitz.open(stream=content, filetype="pdf")
+    try:
+        return len(doc)
+    finally:
+        doc.close()
+
+
+def pdf_page_size(content: bytes, page_number: int = 1) -> tuple[float, float]:
+    doc = fitz.open(stream=content, filetype="pdf")
+    try:
+        page = doc[page_number - 1]
+        return float(page.rect.width), float(page.rect.height)
+    finally:
+        doc.close()
+
+
 def parse_pdf(content: bytes, use_ocr: bool = False) -> dict[str, Any]:
     doc = fitz.open(stream=content, filetype="pdf")
     pages = []
@@ -183,7 +200,8 @@ def parse_pdf(content: bytes, use_ocr: bool = False) -> dict[str, Any]:
     return {"page_count": page_count, "pages": pages}
 
 
-def render_page_thumbnail(content: bytes, page_number: int = 1, zoom: float = 0.5) -> bytes:
+def render_page_thumbnail(content: bytes, page_number: int = 1, zoom: float = 1.0) -> bytes:
+    zoom = max(0.5, min(2.5, zoom))
     doc = fitz.open(stream=content, filetype="pdf")
     page = doc[page_number - 1]
     mat = fitz.Matrix(zoom, zoom)
@@ -197,8 +215,9 @@ def render_page_with_overlays(
     content: bytes,
     page_number: int,
     differences: list[dict[str, Any]],
-    zoom: float = 1.0,
+    zoom: float = 1.5,
 ) -> bytes:
+    zoom = max(0.5, min(2.5, zoom))
     doc = fitz.open(stream=content, filetype="pdf")
     page = doc[page_number - 1]
     mat = fitz.Matrix(zoom, zoom)

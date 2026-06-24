@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
-import { Plus, Trash2, Upload, FolderOpen, Tag, FileText, Pencil } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  Plus, Trash2, Upload, FolderOpen, Pencil, Sparkles, Check, X, FileText, ListTree,
+} from 'lucide-react'
 import { api } from '../api/client'
-import type { FieldRule, Template } from '../types'
+import type { FieldRule, RuleSuggestion, Template } from '../types'
 import { PageHeader, LoadingSpinner, EmptyState, ConfirmModal } from '../components/UI'
+import { PdfPreviewPanel, PageThumbnailStrip } from '../components/PdfPreviewPanel'
+
+type RulesTab = 'rules' | 'suggestions'
 
 export default function TemplatesPage() {
   const [templates, setTemplates] = useState<Template[]>([])
@@ -17,8 +22,11 @@ export default function TemplatesPage() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [baselinePreviewVersion, setBaselinePreviewVersion] = useState(0)
+  const [baselinePage, setBaselinePage] = useState(1)
+  const [baselinePageCount, setBaselinePageCount] = useState(1)
   const [editingName, setEditingName] = useState(false)
   const [editName, setEditName] = useState('')
+  const [rulesTab, setRulesTab] = useState<RulesTab>('rules')
   const fileRef = useRef<HTMLInputElement>(null)
   const baselineFileRef = useRef<HTMLInputElement>(null)
   const [confirmModal, setConfirmModal] = useState<{
@@ -28,6 +36,10 @@ export default function TemplatesPage() {
     variant?: 'default' | 'danger'
     onConfirm: () => void | Promise<void>
   } | null>(null)
+  const [suggestions, setSuggestions] = useState<RuleSuggestion[]>([])
+  const [suggestSource, setSuggestSource] = useState<string | null>(null)
+  const [suggesting, setSuggesting] = useState(false)
+  const [dismissedSuggestions, setDismissedSuggestions] = useState<Set<string>>(new Set())
 
   const loadTemplates = () => api.getTemplates().then(setTemplates)
 
@@ -38,13 +50,99 @@ export default function TemplatesPage() {
   useEffect(() => {
     if (selected) {
       api.getRules(selected.slug).then(setRules)
+      api.getBaselinePages(selected.slug)
+        .then((r) => {
+          setBaselinePageCount(Math.max(1, r.page_count))
+          setBaselinePage(1)
+        })
+        .catch(() => {
+          setBaselinePageCount(1)
+          setBaselinePage(1)
+        })
       setEditName(selected.name)
       setEditingName(false)
       setBaselinePreviewVersion((v) => v + 1)
+      setSuggestions([])
+      setSuggestSource(null)
+      setDismissedSuggestions(new Set())
+      setRulesTab('rules')
     } else {
       setRules([])
     }
   }, [selected])
+
+  const baselineImageUrl = useCallback(
+    (p: number, zoom: number) => api.baselineThumbnailUrl(selected?.slug ?? '', p, zoom, baselinePreviewVersion),
+    [selected?.slug, baselinePreviewVersion],
+  )
+
+  const handleSuggestRules = async () => {
+    if (!selected) return
+    setSuggesting(true)
+    setError('')
+    setDismissedSuggestions(new Set())
+    setRulesTab('suggestions')
+    try {
+      const result = await api.suggestRules(selected.slug)
+      setSuggestions(result.suggestions)
+      setSuggestSource(result.source)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to suggest rules')
+    } finally {
+      setSuggesting(false)
+    }
+  }
+
+  const handleAddSuggestion = async (suggestion: RuleSuggestion) => {
+    if (!selected) return
+    setSaving(true)
+    setError('')
+    try {
+      const updated = await api.createRule(selected.slug, {
+        field: suggestion.field,
+        priority: 10,
+        page: suggestion.page ?? undefined,
+      })
+      setRules(updated)
+      setSuggestions((prev) => prev.filter((s) => s.field.toLowerCase() !== suggestion.field.toLowerCase()))
+      await loadTemplates()
+      setSelected((prev) => (prev ? { ...prev, rules_count: updated.length } : prev))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to add rule')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleAddAllSuggestions = async () => {
+    if (!selected) return
+    const visible = suggestions.filter((s) => !dismissedSuggestions.has(s.field.toLowerCase()))
+    if (!visible.length) return
+    setSaving(true)
+    setError('')
+    try {
+      let updated = rules
+      for (const suggestion of visible) {
+        updated = await api.createRule(selected.slug, {
+          field: suggestion.field,
+          priority: 10,
+          page: suggestion.page ?? undefined,
+        })
+      }
+      setRules(updated)
+      setSuggestions([])
+      setSuggestSource(null)
+      setRulesTab('rules')
+      await loadTemplates()
+      setSelected((prev) => (prev ? { ...prev, rules_count: updated.length } : prev))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to add rules')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const visibleSuggestions = suggestions.filter((s) => !dismissedSuggestions.has(s.field.toLowerCase()))
 
   const handleCreateTemplate = async () => {
     if (!newSlug.trim() || !newFile) return
@@ -122,6 +220,9 @@ export default function TemplatesPage() {
           await loadTemplates()
           setSelected(updated)
           setBaselinePreviewVersion((v) => v + 1)
+          setBaselinePage(1)
+          const pages = await api.getBaselinePages(updated.slug)
+          setBaselinePageCount(Math.max(1, pages.page_count))
           setConfirmModal(null)
         } catch (e) {
           setError(e instanceof Error ? e.message : 'Failed to replace baseline')
@@ -158,11 +259,11 @@ export default function TemplatesPage() {
   if (loading) return <div className="page-shell"><LoadingSpinner /></div>
 
   return (
-    <div className="page-shell !py-0 sm:!py-0 lg:!py-0">
-      <div className="px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+    <div className="flex h-[calc(100vh-3.5rem)] flex-col overflow-hidden">
+      <div className="shrink-0 border-b border-surface-border bg-white px-4 py-4 sm:px-6 lg:px-8">
         <PageHeader
           title="Templates"
-          subtitle="Baseline PDFs and dynamic field rules saved to data/templates/{slug}/"
+          subtitle="Manage baseline PDFs and dynamic field rules"
           action={
             <button className="btn-primary" onClick={() => setShowCreate(true)}>
               <Plus className="h-4 w-4" /> New template
@@ -171,173 +272,309 @@ export default function TemplatesPage() {
         />
       </div>
 
-      <div className="flex min-h-[calc(100vh-10rem)] border-t border-surface-border">
-        <div className="w-72 shrink-0 border-r border-surface-border bg-white">
-          <div className="p-3">
+      <div className="flex min-h-0 flex-1">
+        {/* Template list */}
+        <aside className="flex w-56 shrink-0 flex-col border-r border-surface-border bg-white lg:w-60">
+          <div className="border-b border-surface-border px-3 py-2.5">
+            <p className="text-xs font-semibold uppercase tracking-wide text-ink-faint">Templates</p>
+          </div>
+          <div className="flex-1 overflow-y-auto p-2">
             {templates.length === 0 ? (
-              <p className="px-3 py-6 text-center text-sm text-ink-muted">No templates yet</p>
+              <p className="px-2 py-8 text-center text-sm text-ink-muted">No templates yet</p>
             ) : (
               templates.map((t) => (
                 <button
                   key={t.slug}
+                  type="button"
                   onClick={() => setSelected(t)}
-                  className={`mb-1 w-full rounded-xl px-4 py-3 text-left transition-all ${
+                  className={`mb-0.5 w-full rounded-lg px-3 py-2.5 text-left transition ${
                     selected?.slug === t.slug
-                      ? 'bg-brand-light font-semibold text-brand shadow-soft'
+                      ? 'bg-brand-light text-brand'
                       : 'text-ink-muted hover:bg-canvas'
                   }`}
                 >
-                  <div className="truncate">{t.name}</div>
-                  <div className="text-xs opacity-70">{t.slug}</div>
+                  <div className="truncate text-sm font-medium">{t.name}</div>
+                  <div className="truncate text-xs opacity-60">{t.slug} · {t.rules_count} rules</div>
                 </button>
               ))
             )}
           </div>
-        </div>
+        </aside>
 
-        <div className="flex-1 overflow-y-auto p-6 lg:p-8">
+        {/* Main workspace */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas">
           {!selected ? (
-            <EmptyState icon={FolderOpen} title="Select a template" description="Choose a template or create a new one." />
-          ) : (
-            <div className="mx-auto max-w-2xl space-y-6">
-              <div className="card">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0 flex-1">
-                    {editingName ? (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <input
-                          className="input max-w-xs"
-                          value={editName}
-                          onChange={(e) => setEditName(e.target.value)}
-                        />
-                        <button className="btn-primary" disabled={saving || !editName.trim()} onClick={handleSaveName}>
-                          Save
-                        </button>
-                        <button
-                          className="btn-secondary"
-                          onClick={() => {
-                            setEditingName(false)
-                            setEditName(selected.name)
-                          }}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-lg font-bold">{selected.name}</h2>
-                        <button
-                          className="btn-ghost p-1.5 text-ink-muted"
-                          title="Edit display name"
-                          onClick={() => setEditingName(true)}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                      </div>
-                    )}
-                    <p className="mt-1 text-sm text-ink-muted">Slug: {selected.slug}</p>
-                    <p className="mt-2 text-xs text-ink-faint break-all">Baseline: {selected.baseline_path}</p>
-                    <p className="text-xs text-ink-faint break-all">Inbox: {selected.inbox_path}</p>
-                  </div>
-                </div>
-
-                <div className="mt-5 border-t border-surface-border pt-5">
-                  <div className="flex items-center gap-2">
-                    <FileText className="h-4 w-4 text-brand" />
-                    <h3 className="font-bold">Baseline PDF</h3>
-                  </div>
-                  <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-start">
-                    <img
-                      src={api.baselineThumbnailUrl(selected.slug, 1, baselinePreviewVersion)}
-                      alt="Baseline preview"
-                      className="max-h-48 rounded-lg border border-surface-border bg-white shadow-soft"
-                    />
-                    <div className="space-y-3">
-                      <p className="text-sm text-ink-muted">
-                        Upload a new PDF to replace the baseline. Field rules are kept.
-                      </p>
-                      <button
-                        type="button"
-                        className="btn-secondary flex items-center gap-2"
-                        disabled={saving}
-                        onClick={() => baselineFileRef.current?.click()}
-                      >
-                        <Upload className="h-4 w-4" />
-                        Replace baseline PDF
-                      </button>
-                      <input
-                        ref={baselineFileRef}
-                        type="file"
-                        accept=".pdf"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0]
-                          if (file) handleBaselineFileSelected(file)
-                        }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="card">
-                <div className="flex items-center gap-2">
-                  <Tag className="h-4 w-4 text-brand" />
-                  <h3 className="font-bold">Dynamic field rules</h3>
-                  <span className="badge bg-canvas-dark text-ink-muted">{rules.length}</span>
-                </div>
-                <p className="mt-2 text-sm text-ink-muted">
-                  Ignore changes to the value after each field label. Values stop at the next detected label
-                  (colon or double-space). For hard layouts, add a zone rule in rules.json with bbox.
-                </p>
-
-                {rules.length === 0 ? (
-                  <p className="mt-4 text-sm text-ink-faint">No rules yet.</p>
-                ) : (
-                  <ul className="mt-4 space-y-2">
-                    {rules.map((r, i) => (
-                      <li key={i} className="flex items-center justify-between rounded-xl border border-surface-border px-4 py-3">
-                        <div>
-                          <span className="badge bg-brand-light text-brand mr-2">{r.rule_type}</span>
-                          <span className="text-sm font-medium">{r.field}</span>
-                          {r.page != null && (
-                            <span className="ml-2 text-xs text-ink-faint">page {r.page}</span>
-                          )}
-                          {r.bbox && (
-                            <span className="ml-2 text-xs text-ink-faint font-mono">
-                              [{r.bbox.map((n) => Math.round(n)).join(', ')}]
-                            </span>
-                          )}
-                          <span className="ml-2 text-xs text-ink-faint">priority {r.priority}</span>
-                        </div>
-                        <button className="btn-ghost p-2 text-brand" onClick={() => handleDeleteRule(i)}>
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                <div className="mt-6 space-y-3 border-t border-surface-border pt-6">
-                  <label className="label">Add field rule</label>
-                  <input
-                    className="input"
-                    placeholder='Field label, e.g. "Bill To" or "Invoice #"'
-                    value={newField}
-                    onChange={(e) => setNewField(e.target.value)}
-                  />
-                  <button
-                    className="btn-secondary"
-                    disabled={saving || !newField.trim()}
-                    onClick={handleAddRule}
-                  >
-                    Add rule
-                  </button>
-                </div>
-              </div>
-
-              {error && <div className="rounded-xl border border-brand/20 bg-brand-light px-4 py-3 text-sm text-brand">{error}</div>}
+            <div className="flex flex-1 items-center justify-center p-8">
+              <EmptyState icon={FolderOpen} title="Select a template" description="Choose a template from the list or create a new one." />
             </div>
+          ) : (
+            <>
+              {/* Template toolbar */}
+              <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-surface-border bg-white px-4 py-3 lg:px-6">
+                <FileText className="hidden h-4 w-4 text-brand sm:block" />
+                <div className="min-w-0 flex-1">
+                  {editingName ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        className="input max-w-[220px] py-2"
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                      />
+                      <button className="btn-primary py-2" disabled={saving || !editName.trim()} onClick={handleSaveName}>Save</button>
+                      <button className="btn-ghost py-2" onClick={() => { setEditingName(false); setEditName(selected.name) }}>Cancel</button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <h2 className="truncate text-base font-bold text-ink">{selected.name}</h2>
+                      <button type="button" className="btn-ghost p-1 text-ink-muted" title="Edit name" onClick={() => setEditingName(true)}>
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <span className="hidden text-xs text-ink-faint sm:inline">· {selected.slug}</span>
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary py-2 text-xs"
+                  disabled={saving}
+                  onClick={() => baselineFileRef.current?.click()}
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  Replace PDF
+                </button>
+                <input
+                  ref={baselineFileRef}
+                  type="file"
+                  accept=".pdf"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    if (file) handleBaselineFileSelected(file)
+                  }}
+                />
+              </div>
+
+              {error && (
+                <div className="shrink-0 border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700 lg:px-6">
+                  {error}
+                </div>
+              )}
+
+              {/* PDF + Rules split */}
+              <div className="grid min-h-0 flex-1 lg:grid-cols-[1fr_380px] xl:grid-cols-[1fr_420px]">
+                {/* PDF viewer */}
+                <div className="flex min-h-0 flex-col overflow-hidden border-r border-surface-border bg-white p-4 lg:p-5">
+                  <div className="flex min-h-0 flex-1 flex-col">
+                    <PdfPreviewPanel
+                      title="Baseline"
+                      getImageUrl={baselineImageUrl}
+                      page={baselinePage}
+                      pageCount={baselinePageCount}
+                      onPageChange={setBaselinePage}
+                      fillHeight
+                    />
+                  </div>
+                  <PageThumbnailStrip
+                    pageCount={baselinePageCount}
+                    currentPage={baselinePage}
+                    onSelect={setBaselinePage}
+                    thumbnailUrl={(p) => api.baselineThumbnailUrl(selected.slug, p, 0.35, baselinePreviewVersion)}
+                  />
+                </div>
+
+                {/* Rules panel */}
+                <div className="flex min-h-0 flex-col bg-white">
+                  {/* Tabs */}
+                  <div className="flex shrink-0 border-b border-surface-border">
+                    <button
+                      type="button"
+                      onClick={() => setRulesTab('rules')}
+                      className={`flex flex-1 items-center justify-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition ${
+                        rulesTab === 'rules'
+                          ? 'border-brand text-brand'
+                          : 'border-transparent text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      <ListTree className="h-4 w-4" />
+                      Rules
+                      <span className="rounded-full bg-canvas-dark px-2 py-0.5 text-xs font-medium text-ink-muted">{rules.length}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRulesTab('suggestions')}
+                      className={`flex flex-1 items-center justify-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition ${
+                        rulesTab === 'suggestions'
+                          ? 'border-brand text-brand'
+                          : 'border-transparent text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      <Sparkles className="h-4 w-4" />
+                      AI Suggest
+                      {visibleSuggestions.length > 0 && (
+                        <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-700">
+                          {visibleSuggestions.length}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+
+                  {rulesTab === 'rules' ? (
+                    <div className="flex min-h-0 flex-1 flex-col">
+                      <div className="shrink-0 border-b border-surface-border p-4">
+                        <div className="flex gap-2">
+                          <input
+                            className="input flex-1 py-2"
+                            placeholder='Field label, e.g. "Bill To"'
+                            value={newField}
+                            onChange={(e) => setNewField(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === 'Enter' && newField.trim()) handleAddRule() }}
+                          />
+                          <button
+                            className="btn-primary shrink-0 px-4 py-2"
+                            disabled={saving || !newField.trim()}
+                            onClick={handleAddRule}
+                          >
+                            Add
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn-ghost mt-2 w-full justify-center py-2 text-xs text-ink-muted"
+                          disabled={suggesting || saving}
+                          onClick={handleSuggestRules}
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          {suggesting ? 'Analyzing baseline…' : 'Suggest rules with AI instead'}
+                        </button>
+                      </div>
+
+                      <div className="flex-1 overflow-y-auto p-3">
+                        {rules.length === 0 ? (
+                          <p className="px-2 py-10 text-center text-sm text-ink-faint">
+                            No rules yet. Add a field label while viewing the PDF, or use AI Suggest.
+                          </p>
+                        ) : (
+                          <ul className="space-y-1.5">
+                            {rules.map((r, i) => (
+                              <li
+                                key={i}
+                                className="group flex items-center gap-2 rounded-lg border border-surface-border px-3 py-2.5 hover:bg-canvas/60"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-sm font-medium text-ink">{r.field}</p>
+                                  <p className="text-xs text-ink-faint">
+                                    {r.rule_type}
+                                    {r.page != null && ` · page ${r.page}`}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  className="btn-ghost shrink-0 p-1.5 opacity-0 transition group-hover:opacity-100"
+                                  onClick={() => handleDeleteRule(i)}
+                                  aria-label="Delete rule"
+                                >
+                                  <Trash2 className="h-4 w-4 text-red-500" />
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex min-h-0 flex-1 flex-col">
+                      <div className="shrink-0 border-b border-surface-border p-4">
+                        <button
+                          type="button"
+                          className="btn-secondary w-full py-2"
+                          disabled={suggesting || saving}
+                          onClick={handleSuggestRules}
+                        >
+                          <Sparkles className="h-4 w-4" />
+                          {suggesting ? 'Analyzing…' : 'Run AI suggestion'}
+                        </button>
+                        {visibleSuggestions.length > 0 && (
+                          <button
+                            type="button"
+                            className="btn-primary mt-2 w-full py-2"
+                            disabled={saving}
+                            onClick={handleAddAllSuggestions}
+                          >
+                            Add all {visibleSuggestions.length} suggestions
+                          </button>
+                        )}
+                        {suggestSource && !suggesting && (
+                          <p className="mt-2 text-center text-xs text-ink-faint">
+                            {visibleSuggestions.length === 0
+                              ? `No suggestions (${suggestSource === 'ai' ? 'OpenAI' : 'heuristics'})`
+                              : `Via ${suggestSource === 'ai' ? 'OpenAI' : 'keyword heuristics'}`}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex-1 overflow-y-auto p-3">
+                        {suggesting ? (
+                          <div className="flex flex-col items-center justify-center py-16 text-sm text-ink-muted">
+                            <Sparkles className="mb-3 h-8 w-8 animate-pulse text-brand" />
+                            Scanning baseline for dynamic fields…
+                          </div>
+                        ) : visibleSuggestions.length === 0 ? (
+                          <p className="px-2 py-10 text-center text-sm text-ink-faint">
+                            Click &quot;Run AI suggestion&quot; to analyze the baseline PDF and propose field rules.
+                          </p>
+                        ) : (
+                          <ul className="space-y-2">
+                            {visibleSuggestions.map((s) => (
+                              <li
+                                key={s.field}
+                                className="rounded-lg border border-surface-border bg-canvas/40 p-3"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="text-sm font-semibold text-ink">{s.field}</p>
+                                    <div className="mt-0.5 flex flex-wrap gap-2 text-xs text-ink-faint">
+                                      {s.page != null && <span>page {s.page}</span>}
+                                      {s.confidence != null && <span>{Math.round(s.confidence * 100)}% match</span>}
+                                    </div>
+                                  </div>
+                                  <div className="flex shrink-0 gap-0.5">
+                                    <button
+                                      type="button"
+                                      className="btn-ghost p-1.5 text-emerald-600"
+                                      title="Add rule"
+                                      disabled={saving}
+                                      onClick={() => handleAddSuggestion(s)}
+                                    >
+                                      <Check className="h-4 w-4" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn-ghost p-1.5 text-ink-muted"
+                                      title="Dismiss"
+                                      onClick={() => setDismissedSuggestions((prev) => new Set(prev).add(s.field.toLowerCase()))}
+                                    >
+                                      <X className="h-4 w-4" />
+                                    </button>
+                                  </div>
+                                </div>
+                                {s.sample_value && (
+                                  <p className="mt-2 truncate rounded bg-white px-2 py-1 font-mono text-xs text-ink-muted">
+                                    {s.sample_value}
+                                  </p>
+                                )}
+                                {s.reason && (
+                                  <p className="mt-1.5 text-xs leading-relaxed text-ink-muted">{s.reason}</p>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </>
           )}
         </div>
       </div>
@@ -350,12 +587,7 @@ export default function TemplatesPage() {
             <div className="mt-5 space-y-4">
               <div>
                 <label className="label">Slug</label>
-                <input
-                  className="input"
-                  placeholder="insurance_claim_form"
-                  value={newSlug}
-                  onChange={(e) => setNewSlug(e.target.value.toLowerCase().replace(/\s+/g, '_'))}
-                />
+                <input className="input" placeholder="insurance_claim_form" value={newSlug} onChange={(e) => setNewSlug(e.target.value.toLowerCase().replace(/\s+/g, '_'))} />
               </div>
               <div>
                 <label className="label">Display name (optional)</label>
@@ -375,9 +607,7 @@ export default function TemplatesPage() {
               <button className="btn-primary flex-1" disabled={!newSlug.trim() || !newFile || saving} onClick={handleCreateTemplate}>
                 {saving ? 'Saving…' : 'Create'}
               </button>
-              <button className="btn-secondary flex-1" onClick={() => { setShowCreate(false); setError('') }}>
-                Cancel
-              </button>
+              <button className="btn-secondary flex-1" onClick={() => { setShowCreate(false); setError('') }}>Cancel</button>
             </div>
           </div>
         </div>

@@ -25,6 +25,8 @@ async def run_comparison(slug: str, incoming_bytes: bytes, incoming_filename: st
         if diff.get("severity") != "ignored" and diff.get("page"):
             pages_with_diffs.setdefault(diff["page"], []).append(diff)
 
+    page_count = inc_parsed.get("page_count") or 1
+
     export_id = create_export_id(slug, incoming_filename)
     export_path = save_export(
         export_id,
@@ -41,7 +43,8 @@ async def run_comparison(slug: str, incoming_bytes: bytes, incoming_filename: st
     )
 
     evidence: list[dict[str, Any]] = []
-    for page_num, diffs in pages_with_diffs.items():
+    for page_num in range(1, page_count + 1):
+        diffs = pages_with_diffs.get(page_num, [])
         filename = f"evidence_page_{page_num}.png"
         (export_path / filename).write_bytes(render_page_with_overlays(incoming_bytes, page_num, diffs))
         evidence.append({"page": page_num, "filename": filename})

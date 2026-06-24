@@ -166,6 +166,35 @@ def discover_label_starts(text: str) -> list[int]:
     return sorted(starts)
 
 
+def discover_field_labels(text: str) -> list[str]:
+    """Return deduplicated field label strings found in a text block."""
+    labels: list[str] = []
+    seen: set[str] = set()
+
+    for pos in _colon_label_starts(text):
+        colon = text.find(":", pos)
+        if colon < 0:
+            continue
+        label = text[pos:colon].strip().rstrip(":")
+        key = label.lower()
+        if label and key not in seen:
+            seen.add(key)
+            labels.append(label)
+
+    parts = re.split(r"\s{2,}", text)
+    for i, part in enumerate(parts):
+        part = part.strip()
+        if not part:
+            continue
+        if _looks_like_label(part) and i + 1 < len(parts):
+            key = part.lower()
+            if key not in seen:
+                seen.add(key)
+                labels.append(part)
+
+    return labels
+
+
 def _value_end(text: str, value_start: int, label_starts: list[int], current_label_start: int) -> int:
     end = len(text)
     for pos in label_starts:

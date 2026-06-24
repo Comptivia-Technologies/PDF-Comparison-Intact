@@ -5,11 +5,123 @@ from openai import AsyncOpenAI
 
 from app.core.config import settings
 
+DYNAMIC_HINTS = (
+    "name", "date", "number", "num", "#", "phone", "email", "address",
+    "claim", "policy", "invoice", "account", "birth", "dob", "ssn", "amount",
+    "total", "reference", "ref", "customer", "client", "patient", "member", "id",
+)
+
+STATIC_HINTS = (
+    "terms", "condition", "copyright", "disclaimer", "notice", "rights reserved",
+    "confidential", "page ", "continued",
+)
+
 
 def _get_client() -> AsyncOpenAI | None:
     if not settings.openai_api_key:
         return None
     return AsyncOpenAI(api_key=settings.openai_api_key)
+
+
+def _heuristic_suggest(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    results: list[dict[str, Any]] = []
+    for candidate in candidates:
+        field = candidate["field"]
+        field_lower = field.lower()
+        if any(hint in field_lower for hint in STATIC_HINTS):
+            continue
+        matched = [h for h in DYNAMIC_HINTS if h in field_lower or (h == "#" and "#" in field)]
+        if not matched:
+            continue
+        confidence = min(0.92, 0.55 + len(matched) * 0.12)
+        results.append(
+            {
+                "field": field,
+                "reason": f"Label looks like a per-document field ({', '.join(matched[:3])})",
+                "confidence": round(confidence, 2),
+                "page": candidate.get("page"),
+                "sample_value": candidate.get("sample_value"),
+                "source": "heuristic",
+            }
+        )
+    results.sort(key=lambda item: (-item["confidence"], item["field"]))
+    return results
+
+
+def _enrich_suggestion(item: dict[str, Any], candidate_map: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    field = str(item.get("field", "")).strip().rstrip(":")
+    if not field:
+        return None
+    base = candidate_map.get(field.lower())
+    if not base:
+        return None
+    confidence = item.get("confidence")
+    if confidence is not None:
+        try:
+            confidence = max(0.0, min(1.0, float(confidence)))
+        except (TypeError, ValueError):
+            confidence = None
+    return {
+        "field": base["field"],
+        "reason": item.get("reason") or "Likely dynamic field",
+        "confidence": confidence,
+        "page": base.get("page"),
+        "sample_value": base.get("sample_value"),
+        "source": "ai",
+    }
+
+
+async def suggest_field_rules(
+    template_name: str,
+    candidates: list[dict[str, Any]],
+    existing_fields: list[str],
+) -> tuple[list[dict[str, Any]], str]:
+    if not candidates:
+        return [], "none"
+
+    candidate_map = {c["field"].lower(): c for c in candidates}
+    client = _get_client()
+    if not client:
+        return _heuristic_suggest(candidates), "heuristic"
+
+    system = (
+        "You suggest dynamic field ignore rules for a PDF template comparison system. "
+        "Dynamic fields change on every submission (names, IDs, dates, amounts, addresses). "
+        "Do NOT suggest static boilerplate (terms, legal notices, fixed headers). "
+        "Return ONLY valid JSON: "
+        '{"suggestions":[{"field":"...","reason":"...","confidence":0.0}]} '
+        "Use only field names from the candidates list. confidence is 0.0 to 1.0."
+    )
+    payload = {
+        "template": template_name,
+        "existing_rules": existing_fields,
+        "candidates": candidates[:50],
+    }
+
+    try:
+        response = await client.chat.completions.create(
+            model=settings.openai_model,
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": json.dumps(payload)},
+            ],
+            temperature=0,
+            response_format={"type": "json_object"},
+        )
+        raw = response.choices[0].message.content or "{}"
+        data = json.loads(raw)
+        suggestions: list[dict[str, Any]] = []
+        for item in data.get("suggestions", []):
+            enriched = _enrich_suggestion(item, candidate_map)
+            if enriched:
+                suggestions.append(enriched)
+        if suggestions:
+            suggestions.sort(key=lambda s: (-(s.get("confidence") or 0), s["field"]))
+            return suggestions, "ai"
+    except (json.JSONDecodeError, KeyError, TypeError, Exception):
+        pass
+
+    return _heuristic_suggest(candidates), "heuristic"
 
 
 async def generate_comparison_summary(differences: list[dict[str, Any]]) -> str:

@@ -23,15 +23,17 @@ const statusStyles: Record<string, { badge: string; dot: string }> = {
   completed: { badge: 'bg-emerald-50 text-emerald-700', dot: 'bg-emerald-500' },
   processing: { badge: 'bg-sky-50 text-sky-700', dot: 'bg-sky-500 animate-pulse' },
   pending: { badge: 'bg-amber-50 text-amber-700', dot: 'bg-amber-500' },
-  failed: { badge: 'bg-brand-light text-brand', dot: 'bg-brand' },
-  critical: { badge: 'bg-brand-light text-brand', dot: 'bg-brand' },
-  warning: { badge: 'bg-amber-50 text-amber-700', dot: 'bg-amber-500' },
-  ignored: { badge: 'bg-canvas-dark text-ink-muted', dot: 'bg-ink-faint' },
+  failed: { badge: 'bg-red-50 text-red-700', dot: 'bg-red-500' },
+  critical: { badge: 'bg-red-50 text-red-700', dot: 'bg-red-500' },
+  warning: { badge: 'bg-amber-50 text-amber-800', dot: 'bg-amber-500' },
+  ignored: { badge: 'bg-neutral-100 text-neutral-600', dot: 'bg-neutral-400' },
   info: { badge: 'bg-sky-50 text-sky-700', dot: 'bg-sky-500' },
+  needs_review: { badge: 'bg-sky-50 text-sky-800', dot: 'bg-sky-500' },
 }
 
 export function StatusBadge({ status }: { status: string }) {
-  const s = statusStyles[status] || { badge: 'bg-canvas-dark text-ink-muted', dot: 'bg-ink-faint' }
+  const key = status === 'needs_review' ? 'needs_review' : status
+  const s = statusStyles[key] || { badge: 'bg-canvas-dark text-ink-muted', dot: 'bg-ink-faint' }
   return (
     <span className={`badge ${s.badge}`}>
       <span className={`h-1.5 w-1.5 rounded-full ${s.dot}`} />
