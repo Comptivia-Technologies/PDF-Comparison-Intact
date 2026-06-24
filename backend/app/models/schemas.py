@@ -30,6 +30,7 @@ class ComparisonConfig(BaseModel):
     watermark_band_y_end_pct: float = 0.75
     page_render_zoom: float = 1.25
     region_render_zoom: float = 1.5
+    azure_confidence_threshold: float = 0.75
 
 
 class RuleType(str, Enum):

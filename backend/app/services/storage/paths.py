@@ -3,6 +3,7 @@ from pathlib import Path
 from app.core.config import settings
 
 BASELINE_FILENAME = "baseline.pdf"
+BASELINE_ADI_FILENAME = "baseline_adi.json"
 RULES_FILENAME = "rules.json"
 META_FILENAME = "meta.json"
 PROCESSED_SUFFIX = ".processed"

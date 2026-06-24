@@ -10,7 +10,7 @@ from app.models.schemas import (
     TemplateInfo,
     TemplateNameUpdate,
 )
-from app.services.compare_runner import run_comparison
+from app.services.compare_runner import refresh_template_baseline_adi, run_comparison
 from app.services.inbox_processor import process_inbox
 from app.services.parsing.pdf_parser import render_page_thumbnail
 from app.services.storage.exports import export_file_path, list_exports, load_export
@@ -59,6 +59,13 @@ async def get_baseline_thumbnail(slug: str, page: int):
     baseline = load_baseline(slug)
     thumb = render_page_thumbnail(baseline, page)
     return Response(content=thumb, media_type="image/png")
+
+
+@router.post("/templates/{slug}/baseline/adi/refresh")
+async def refresh_baseline_adi_cache(slug: str):
+    """Re-run Azure Document Intelligence on baseline.pdf and refresh baseline_adi.json."""
+    await refresh_template_baseline_adi(slug)
+    return {"status": "ok", "slug": slug}
 
 
 @router.get("/templates/{slug}/rules", response_model=list[FieldRule])

@@ -15,6 +15,10 @@ class Settings(BaseSettings):
     inbox_path: str = "./data/inbox"
     exports_path: str = "./data/exports"
 
+    azure_document_intelligence_endpoint: str = ""
+    azure_document_intelligence_key: str = ""
+    azure_di_model: str = "prebuilt-layout"
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

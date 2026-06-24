@@ -57,6 +57,9 @@ export default function ResultDetailPage() {
             <div className="mt-3 flex flex-wrap gap-2">
               <span className="badge bg-brand-light text-brand">{result.summary.critical ?? 0} critical</span>
               <span className="badge bg-amber-50 text-amber-700">{result.summary.warning ?? 0} warning</span>
+              {(result.summary.needs_review ?? 0) > 0 && (
+                <span className="badge bg-sky-50 text-sky-700">{result.summary.needs_review} review</span>
+              )}
               <span className="badge bg-canvas-dark text-ink-muted">{result.summary.ignored ?? 0} ignored</span>
             </div>
           </div>
@@ -72,6 +75,7 @@ export default function ResultDetailPage() {
                 <option value="all">All</option>
                 <option value="critical">Critical</option>
                 <option value="warning">Warning</option>
+                <option value="layer:text">Text (Azure)</option>
                 <option value="ignored">Ignored</option>
                 <option value="layer:visual">Visual</option>
               </select>

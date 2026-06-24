@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from app.models.schemas import ComparisonConfig, FieldRuleCreate, TemplateInfo
 from app.services.rules.engine import normalize_rule
 from app.services.storage.paths import (
+    BASELINE_ADI_FILENAME,
     BASELINE_FILENAME,
     META_FILENAME,
     RULES_FILENAME,
@@ -99,6 +100,36 @@ def load_baseline(slug: str) -> bytes:
     return get_template_or_404(slug).read_bytes()
 
 
+def baseline_adi_path(slug: str) -> Path:
+    return template_dir(slug) / BASELINE_ADI_FILENAME
+
+
+def load_baseline_adi(slug: str) -> dict[str, Any] | None:
+    path = baseline_adi_path(slug)
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return None
+
+
+def save_baseline_adi(slug: str, adi_doc: dict[str, Any]) -> None:
+    get_template_or_404(slug)
+    baseline_adi_path(slug).write_text(json.dumps(adi_doc, indent=2), encoding="utf-8")
+
+
+def refresh_baseline_adi(slug: str, pdf_bytes: bytes | None = None) -> dict[str, Any]:
+    from app.services.azure.document_intelligence import analyze_pdf, is_configured
+
+    if not is_configured():
+        return {}
+    content = pdf_bytes if pdf_bytes is not None else load_baseline(slug)
+    adi_doc = analyze_pdf(content)
+    save_baseline_adi(slug, adi_doc)
+    return adi_doc
+
+
 def load_rules(slug: str) -> list[dict[str, Any]]:
     rules_path = template_dir(slug) / RULES_FILENAME
     if not rules_path.is_file():
@@ -137,6 +168,11 @@ def create_template(slug: str, content: bytes, name: str | None = None) -> Templ
     (folder / META_FILENAME).write_text(json.dumps({"name": display_name}, indent=2), encoding="utf-8")
     (folder / RULES_FILENAME).write_text("[]\n", encoding="utf-8")
 
+    try:
+        refresh_baseline_adi(slug, content)
+    except Exception:
+        pass
+
     return _template_info(slug)
 
 
@@ -147,6 +183,10 @@ def update_baseline(slug: str, content: bytes) -> TemplateInfo:
 
     baseline = get_template_or_404(slug)
     baseline.write_bytes(content)
+    try:
+        refresh_baseline_adi(slug, content)
+    except Exception:
+        pass
     return _template_info(slug)
 
 

@@ -49,6 +49,60 @@ def _compare_layout(ref_block: dict, inc_block: dict, tolerance_pct: float) -> d
     return None
 
 
+def compare_local_text_and_layout(
+    ref_parsed: dict[str, Any],
+    inc_parsed: dict[str, Any],
+    rules: list[dict[str, Any]],
+    config: dict[str, Any],
+    layers: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """PyMuPDF text + layout diffs (used for cross-check in hybrid pipeline)."""
+    ref_pages = ref_parsed.get("pages", [])
+    inc_pages = inc_parsed.get("pages", [])
+    differences: list[dict[str, Any]] = []
+
+    active_layers = layers or config.get("layers", ["text", "layout"])
+    ignore_case = config.get("ignore_case", True)
+    ignore_whitespace = config.get("ignore_whitespace", True)
+    tolerance_pct = config.get("position_tolerance_pct", 2.0)
+    normalize = lambda t: _normalize_text(t, ignore_case, ignore_whitespace)
+
+    pairs = align_blocks(ref_pages, inc_pages)
+
+    for ref_block, inc_block, page_num in pairs:
+        if inc_block is None:
+            if "text" in active_layers:
+                differences.append(
+                    {
+                        "difference_id": f"d-{uuid.uuid4().hex[:8]}",
+                        "layer": "text",
+                        "source": "local",
+                        "severity": DiffSeverity.CRITICAL.value,
+                        "classification": DiffClassification.UNEXPECTED.value,
+                        "page": page_num,
+                        "bbox": ref_block.get("bbox"),
+                        "reference_value": ref_block.get("content"),
+                        "incoming_value": None,
+                        "description": "Content missing in incoming document",
+                    }
+                )
+            continue
+
+        if "text" in active_layers:
+            for diff in compare_block_text(ref_block, inc_block, page_num, rules, normalize):
+                diff["source"] = "local"
+                differences.append(diff)
+
+        if "layout" in active_layers:
+            layout_diff = _compare_layout(ref_block, inc_block, tolerance_pct)
+            if layout_diff:
+                layout_diff["page"] = page_num
+                layout_diff["source"] = "local"
+                differences.append(layout_diff)
+
+    return differences
+
+
 def compare_documents(
     ref_parsed: dict[str, Any],
     inc_parsed: dict[str, Any],
@@ -57,13 +111,10 @@ def compare_documents(
     ref_bytes: bytes | None = None,
     inc_bytes: bytes | None = None,
 ) -> dict[str, Any]:
-    ref_pages = ref_parsed.get("pages", [])
-    inc_pages = inc_parsed.get("pages", [])
     differences: list[dict[str, Any]] = []
 
     ignore_case = config.get("ignore_case", True)
     ignore_whitespace = config.get("ignore_whitespace", True)
-    tolerance_pct = config.get("position_tolerance_pct", 2.0)
     layers = config.get("layers", ["text", "layout", "visual", "structural"])
 
     normalize = lambda t: _normalize_text(t, ignore_case, ignore_whitespace)
@@ -84,35 +135,9 @@ def compare_documents(
                 }
             )
 
-    pairs = align_blocks(ref_pages, inc_pages)
-
-    for ref_block, inc_block, page_num in pairs:
-        if inc_block is None:
-            differences.append(
-                {
-                    "difference_id": f"d-{uuid.uuid4().hex[:8]}",
-                    "layer": "text",
-                    "severity": DiffSeverity.CRITICAL.value,
-                    "classification": DiffClassification.UNEXPECTED.value,
-                    "page": page_num,
-                    "bbox": ref_block.get("bbox"),
-                    "reference_value": ref_block.get("content"),
-                    "incoming_value": None,
-                    "description": "Content missing in incoming document",
-                }
-            )
-            continue
-
-        if "text" in layers:
-            differences.extend(
-                compare_block_text(ref_block, inc_block, page_num, rules, normalize)
-            )
-
-        if "layout" in layers:
-            layout_diff = _compare_layout(ref_block, inc_block, tolerance_pct)
-            if layout_diff:
-                layout_diff["page"] = page_num
-                differences.append(layout_diff)
+    differences.extend(
+        compare_local_text_and_layout(ref_parsed, inc_parsed, rules, config, layers=["text", "layout"])
+    )
 
     if "visual" in layers and ref_bytes and inc_bytes:
         visual_diffs = compare_visual(ref_parsed, inc_parsed, ref_bytes, inc_bytes, config)

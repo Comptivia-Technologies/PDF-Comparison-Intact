@@ -39,6 +39,7 @@ Folder-based PDF comparison against baseline templates. No database — everythi
 }
 ```
 - Strict **global compare defaults** (max sensitivity): case-sensitive text, tight layout/visual thresholds
+- **Hybrid pipeline (digital PDFs):** Azure Document Intelligence for **field/text** compare + PyMuPDF for **visual** compare + local cross-check conflicts → `needs_review`
 - Visual checks: header band, **watermark/background band** (middle of page), full page, embedded images
 - Optional OpenAI summary when `OPENAI_API_KEY` is set
 - Save results to `data/exports/{export_id}/`
@@ -51,6 +52,7 @@ data/
     baseline.pdf      # required
     rules.json        # optional — field rules for dynamic text
     meta.json         # optional — display name only (auto-created by UI)
+    baseline_adi.json # cached Azure layout analysis (auto-created)
   inbox/{slug}/       # drop PDFs here, then call POST /api/inbox/process
   exports/{export_id}/
     result.json
@@ -69,6 +71,7 @@ See `rules.json` examples above. Comparison settings are **global** (in code def
 | PUT | `/api/templates/{slug}/baseline` | Replace baseline PDF |
 | PATCH | `/api/templates/{slug}` | Update display name |
 | GET | `/api/templates/{slug}/baseline/thumbnail/{page}` | Baseline page preview |
+| POST | `/api/templates/{slug}/baseline/adi/refresh` | Re-analyze baseline with Azure DI |
 | GET | `/api/templates/{slug}/rules` | List rules |
 | POST | `/api/templates/{slug}/rules` | Add rule (writes rules.json) |
 | DELETE | `/api/templates/{slug}/rules/{index}` | Remove rule |
@@ -85,15 +88,43 @@ Docs: http://localhost:8000/docs
 | Layer | Role |
 |-------|------|
 | **FastAPI** | REST API |
-| **PyMuPDF** | PDF parsing, rendering, evidence overlays |
-| **Comparison engine** | Text, layout, visual, structural diffs |
+| **Azure Document Intelligence** | Field/key-value and layout extraction (primary text compare) |
+| **PyMuPDF** | Local text cross-check, PDF rendering, evidence overlays, visual diff |
+| **Comparison engine** | Hybrid merge, visual, structural diffs |
 | **Rules engine** | Dynamic field exclusion from `rules.json` |
 | **OpenAI** | Optional plain-language summary |
 | **React + Vite** | Compare UI and results viewer |
 
+## Azure setup (required for compare)
+
+1. Create an [Azure Document Intelligence](https://portal.azure.com) resource.
+2. Copy **Endpoint** and **Key** into `.env`:
+
+```env
+AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT=https://YOUR-RESOURCE.cognitiveservices.azure.com/
+AZURE_DOCUMENT_INTELLIGENCE_KEY=your-key
+AZURE_DI_MODEL=prebuilt-layout
+```
+
+3. On template create/replace baseline, `baseline_adi.json` is cached automatically.
+4. Each compare runs Azure on the **incoming** PDF; baseline uses cache when present.
+
+**Digital PDFs only** for now — PDFs without a text layer are rejected (scans/OCR later).
+
+### Hybrid compare flow
+
+```
+baseline.pdf + incoming.pdf
+  → Azure DI: field diffs (primary text)
+  → PyMuPDF: local text cross-check
+  → conflicts → needs_review
+  → PyMuPDF: visual diff (logo, watermark, graphics)
+  → result.json
+```
+
 ## Packages
 
-**Backend:** fastapi, uvicorn, pydantic, PyMuPDF, Pillow, opencv-python-headless, imagehash, numpy, openai
+**Backend:** fastapi, uvicorn, pydantic, azure-ai-documentintelligence, PyMuPDF, Pillow, opencv-python-headless, imagehash, numpy, openai
 
 **Frontend:** react, react-router-dom, vite, tailwindcss, lucide-react
 
@@ -103,7 +134,8 @@ Docs: http://localhost:8000/docs
 
 ```bash
 cp .env.example .env
-# Optional: set OPENAI_API_KEY
+# Required: Azure Document Intelligence endpoint + key
+# Optional: OPENAI_API_KEY
 
 mkdir -p data/templates/my_form
 # Or use the Templates page in the UI to upload baseline.pdf
