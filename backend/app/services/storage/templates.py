@@ -195,6 +195,16 @@ def add_rule(slug: str, payload: FieldRuleCreate) -> list[dict[str, Any]]:
         entry["page"] = payload.page
     if payload.bbox is not None:
         entry["bbox"] = payload.bbox
+    if rule_type == "field":
+        entry["ignore_dynamic"] = payload.ignore_dynamic
+        entry["required"] = payload.required
+        if payload.pattern:
+            pattern = payload.pattern.strip()
+            try:
+                re.compile(pattern)
+            except re.error as exc:
+                raise HTTPException(status_code=400, detail=f"Invalid regex pattern: {exc}") from exc
+            entry["pattern"] = pattern
 
     rules.append(entry)
     return save_rules(slug, rules)

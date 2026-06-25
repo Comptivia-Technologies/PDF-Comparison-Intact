@@ -19,6 +19,9 @@ export default function TemplatesPage() {
   const [newName, setNewName] = useState('')
   const [newFile, setNewFile] = useState<File | null>(null)
   const [newField, setNewField] = useState('')
+  const [newIgnoreDynamic, setNewIgnoreDynamic] = useState(true)
+  const [newRequired, setNewRequired] = useState(false)
+  const [newPattern, setNewPattern] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [baselinePreviewVersion, setBaselinePreviewVersion] = useState(0)
@@ -40,6 +43,7 @@ export default function TemplatesPage() {
   const [suggestSource, setSuggestSource] = useState<string | null>(null)
   const [suggesting, setSuggesting] = useState(false)
   const [dismissedSuggestions, setDismissedSuggestions] = useState<Set<string>>(new Set())
+  const [includedSuggestionPatterns, setIncludedSuggestionPatterns] = useState<Set<string>>(new Set())
 
   const loadTemplates = () => api.getTemplates().then(setTemplates)
 
@@ -65,6 +69,7 @@ export default function TemplatesPage() {
       setSuggestions([])
       setSuggestSource(null)
       setDismissedSuggestions(new Set())
+      setIncludedSuggestionPatterns(new Set())
       setRulesTab('rules')
     } else {
       setRules([])
@@ -81,6 +86,7 @@ export default function TemplatesPage() {
     setSuggesting(true)
     setError('')
     setDismissedSuggestions(new Set())
+    setIncludedSuggestionPatterns(new Set())
     setRulesTab('suggestions')
     try {
       const result = await api.suggestRules(selected.slug)
@@ -102,6 +108,7 @@ export default function TemplatesPage() {
         field: suggestion.field,
         priority: 10,
         page: suggestion.page ?? undefined,
+        ...flagsForSuggestion(suggestion),
       })
       setRules(updated)
       setSuggestions((prev) => prev.filter((s) => s.field.toLowerCase() !== suggestion.field.toLowerCase()))
@@ -127,6 +134,7 @@ export default function TemplatesPage() {
           field: suggestion.field,
           priority: 10,
           page: suggestion.page ?? undefined,
+          ...flagsForSuggestion(suggestion),
         })
       }
       setRules(updated)
@@ -143,6 +151,66 @@ export default function TemplatesPage() {
   }
 
   const visibleSuggestions = suggestions.filter((s) => !dismissedSuggestions.has(s.field.toLowerCase()))
+
+  const ruleCreateFlags = () => ({
+    ignore_dynamic: newIgnoreDynamic,
+    required: newRequired,
+    ...(newPattern.trim() ? { pattern: newPattern.trim() } : {}),
+  })
+
+  const flagsForSuggestion = (suggestion: RuleSuggestion) => {
+    const includePattern = includedSuggestionPatterns.has(suggestion.field.toLowerCase())
+    return {
+      ignore_dynamic: newIgnoreDynamic,
+      required: newRequired,
+      ...(includePattern && suggestion.pattern ? { pattern: suggestion.pattern } : {}),
+    }
+  }
+
+  const toggleSuggestionPattern = (field: string) => {
+    const key = field.toLowerCase()
+    setIncludedSuggestionPatterns((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  const ruleOptionCheckboxes = (
+    <div className="flex flex-wrap gap-x-4 gap-y-2">
+      <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-muted">
+        <input
+          type="checkbox"
+          className="rounded border-surface-border"
+          checked={newIgnoreDynamic}
+          onChange={(e) => setNewIgnoreDynamic(e.target.checked)}
+        />
+        Ignore dynamic values
+      </label>
+      <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-muted">
+        <input
+          type="checkbox"
+          className="rounded border-surface-border"
+          checked={newRequired}
+          onChange={(e) => setNewRequired(e.target.checked)}
+        />
+        Required on incoming
+      </label>
+    </div>
+  )
+
+  const patternInput = (
+    <div className="mt-3">
+      <label className="label text-xs">Value pattern (regex, optional)</label>
+      <input
+        className="input py-2 font-mono text-xs"
+        placeholder='e.g. ^INV-\d+$ or ^POL-\d+$'
+        value={newPattern}
+        onChange={(e) => setNewPattern(e.target.value)}
+      />
+    </div>
+  )
 
   const handleCreateTemplate = async () => {
     if (!newSlug.trim() || !newFile) return
@@ -168,9 +236,14 @@ export default function TemplatesPage() {
     setSaving(true)
     setError('')
     try {
-      const updated = await api.createRule(selected.slug, { field: newField.trim(), priority: 10 })
+      const updated = await api.createRule(selected.slug, {
+        field: newField.trim(),
+        priority: 10,
+        ...ruleCreateFlags(),
+      })
       setRules(updated)
       setNewField('')
+      setNewPattern('')
       await loadTemplates()
       setSelected((prev) => (prev ? { ...prev, rules_count: updated.length } : prev))
     } catch (e) {
@@ -437,6 +510,8 @@ export default function TemplatesPage() {
                             Add
                           </button>
                         </div>
+                        <div className="mt-3">{ruleOptionCheckboxes}</div>
+                        {patternInput}
                         <button
                           type="button"
                           className="btn-ghost mt-2 w-full justify-center py-2 text-xs text-ink-muted"
@@ -466,6 +541,26 @@ export default function TemplatesPage() {
                                     {r.rule_type}
                                     {r.page != null && ` · page ${r.page}`}
                                   </p>
+                                  <div className="mt-1 flex flex-wrap gap-1">
+                                    {(r.ignore_dynamic ?? true) && (
+                                      <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-600">
+                                        ignore dynamic
+                                      </span>
+                                    )}
+                                    {r.required && (
+                                      <span className="rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-medium text-red-700">
+                                        required
+                                      </span>
+                                    )}
+                                    {r.pattern && (
+                                      <span className="rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-medium text-orange-700">
+                                        pattern
+                                      </span>
+                                    )}
+                                  </div>
+                                  {r.pattern && (
+                                    <p className="mt-1 truncate font-mono text-[10px] text-ink-faint">{r.pattern}</p>
+                                  )}
                                 </div>
                                 <button
                                   type="button"
@@ -493,6 +588,11 @@ export default function TemplatesPage() {
                           <Sparkles className="h-4 w-4" />
                           {suggesting ? 'Analyzing…' : 'Run AI suggestion'}
                         </button>
+                        <div className="mt-3">{ruleOptionCheckboxes}</div>
+                        {patternInput}
+                        <p className="mt-2 text-xs text-ink-faint">
+                          Options apply when adding suggested rules. Check &quot;Include pattern&quot; on a suggestion to save its regex.
+                        </p>
                         {visibleSuggestions.length > 0 && (
                           <button
                             type="button"
@@ -561,6 +661,20 @@ export default function TemplatesPage() {
                                   <p className="mt-2 truncate rounded bg-white px-2 py-1 font-mono text-xs text-ink-muted">
                                     {s.sample_value}
                                   </p>
+                                )}
+                                {s.pattern && (
+                                  <label className="mt-1.5 flex cursor-pointer items-start gap-2 rounded bg-orange-50/60 px-2 py-1.5">
+                                    <input
+                                      type="checkbox"
+                                      className="mt-0.5 rounded border-surface-border"
+                                      checked={includedSuggestionPatterns.has(s.field.toLowerCase())}
+                                      onChange={() => toggleSuggestionPattern(s.field)}
+                                    />
+                                    <span className="min-w-0">
+                                      <span className="text-xs font-medium text-orange-900">Include pattern</span>
+                                      <p className="truncate font-mono text-xs text-orange-800">{s.pattern}</p>
+                                    </span>
+                                  </label>
                                 )}
                                 {s.reason && (
                                   <p className="mt-1.5 text-xs leading-relaxed text-ink-muted">{s.reason}</p>

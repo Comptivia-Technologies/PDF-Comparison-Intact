@@ -29,6 +29,8 @@ const statusStyles: Record<string, { badge: string; dot: string }> = {
   ignored: { badge: 'bg-neutral-100 text-neutral-600', dot: 'bg-neutral-400' },
   info: { badge: 'bg-sky-50 text-sky-700', dot: 'bg-sky-500' },
   needs_review: { badge: 'bg-sky-50 text-sky-800', dot: 'bg-sky-500' },
+  missing_required: { badge: 'bg-red-50 text-red-800', dot: 'bg-red-600' },
+  pattern_mismatch: { badge: 'bg-orange-50 text-orange-800', dot: 'bg-orange-500' },
 }
 
 export function StatusBadge({ status }: { status: string }) {

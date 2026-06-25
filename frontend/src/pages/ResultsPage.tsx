@@ -64,6 +64,8 @@ export default function ResultDetailPage() {
     if (!showIgnored && d.severity === 'ignored') return false
     if (filter === 'all') return true
     if (filter === 'needs_review') return d.classification === 'needs_review'
+    if (filter === 'missing_required') return d.classification === 'missing_required'
+    if (filter === 'pattern_mismatch') return d.classification === 'pattern_mismatch'
     if (filter.startsWith('layer:')) return d.layer === filter.slice(6)
     return d.severity === filter
   })
@@ -71,6 +73,10 @@ export default function ResultDetailPage() {
   const passed = result.summary?.passed
   const highlightBbox = selectedDiff?.page === page ? selectedDiff.bbox : null
   const needsReviewCount = result.differences.filter((d) => d.classification === 'needs_review').length
+  const requiredViolations = result.summary.required_violations
+    ?? result.differences.filter((d) => d.classification === 'missing_required').length
+  const patternViolations = result.summary.pattern_violations
+    ?? result.differences.filter((d) => d.classification === 'pattern_mismatch').length
 
   const selectDiff = (d: Difference) => {
     setSelectedId(d.difference_id)
@@ -104,6 +110,12 @@ export default function ResultDetailPage() {
               )}
               {needsReviewCount > 0 && (
                 <span className="badge bg-sky-50 text-sky-800">{needsReviewCount} needs review</span>
+              )}
+              {requiredViolations > 0 && (
+                <span className="badge bg-red-50 text-red-800">{requiredViolations} required missing</span>
+              )}
+              {patternViolations > 0 && (
+                <span className="badge bg-orange-50 text-orange-800">{patternViolations} pattern mismatch</span>
               )}
               <span className="badge bg-neutral-100 text-neutral-600">{result.summary.ignored ?? 0} ignored</span>
             </div>
@@ -148,7 +160,10 @@ export default function ResultDetailPage() {
               <option value="critical">Critical</option>
               <option value="warning">Warning</option>
               <option value="needs_review">Needs review</option>
+              <option value="missing_required">Required missing</option>
+              <option value="pattern_mismatch">Pattern mismatch</option>
               <option value="ignored">Ignored</option>
+              <option value="layer:validation">Validation</option>
               <option value="layer:visual">Visual</option>
               <option value="layer:field">Field</option>
             </select>
@@ -174,7 +189,17 @@ export default function ResultDetailPage() {
                 }`}
               >
                 <div className="flex flex-wrap gap-2">
-                  <StatusBadge status={d.classification === 'needs_review' ? 'needs_review' : d.severity} />
+                  <StatusBadge
+                    status={
+                      d.classification === 'needs_review'
+                        ? 'needs_review'
+                        : d.classification === 'missing_required'
+                          ? 'missing_required'
+                          : d.classification === 'pattern_mismatch'
+                            ? 'pattern_mismatch'
+                            : d.severity
+                    }
+                  />
                   <span className="text-xs text-ink-faint">{d.layer} · page {d.page}</span>
                 </div>
                 <p className="mt-2 text-sm">{d.description}</p>

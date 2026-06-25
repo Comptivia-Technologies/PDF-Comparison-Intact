@@ -3,7 +3,7 @@ from typing import Any
 
 from app.models.schemas import DiffClassification, DiffSeverity
 from app.services.comparison.visual import compare_visual
-from app.services.rules.engine import align_blocks, compare_block_text
+from app.services.rules.engine import align_blocks, compare_block_text, validate_field_rules
 
 
 def _normalize_text(text: str, ignore_case: bool, ignore_whitespace: bool) -> str:
@@ -118,10 +118,19 @@ def compare_documents(
         visual_diffs = compare_visual(ref_parsed, inc_parsed, ref_bytes, inc_bytes, config)
         differences.extend(visual_diffs)
 
+    if "text" in layers:
+        differences.extend(validate_field_rules(ref_parsed, inc_parsed, rules))
+
     critical = sum(1 for d in differences if d["severity"] == DiffSeverity.CRITICAL.value)
     warning = sum(1 for d in differences if d["severity"] == DiffSeverity.WARNING.value)
     ignored = sum(1 for d in differences if d["severity"] == DiffSeverity.IGNORED.value)
 
+    required_violations = sum(
+        1 for d in differences if d.get("classification") == DiffClassification.MISSING_REQUIRED.value
+    )
+    pattern_violations = sum(
+        1 for d in differences if d.get("classification") == DiffClassification.PATTERN_MISMATCH.value
+    )
     passed = critical == 0
     summary = {
         "passed": passed,
@@ -129,6 +138,8 @@ def compare_documents(
         "critical": critical,
         "warning": warning,
         "ignored": ignored,
+        "required_violations": required_violations,
+        "pattern_violations": pattern_violations,
         "info": sum(1 for d in differences if d["severity"] == DiffSeverity.INFO.value),
     }
 

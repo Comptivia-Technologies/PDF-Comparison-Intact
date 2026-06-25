@@ -78,6 +78,9 @@ def normalize_rule(raw: dict[str, Any]) -> dict[str, Any]:
         "bbox": bbox,
         "priority": raw.get("priority", 10),
         "is_active": raw.get("is_active", True),
+        "ignore_dynamic": raw.get("ignore_dynamic", True),
+        "required": raw.get("required", False),
+        "pattern": raw.get("pattern") or None,
     }
 
 
@@ -105,6 +108,57 @@ def get_field_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def get_field_names(rules: list[dict[str, Any]]) -> list[str]:
     return [r["field"] for r in get_field_rules(rules)]
+
+
+def get_required_field_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [r for r in get_field_rules(rules) if r.get("required")]
+
+
+def get_validated_field_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [r for r in get_field_rules(rules) if r.get("required") or r.get("pattern")]
+
+
+def infer_pattern_from_sample(sample: str | None, field: str) -> str | None:
+    """Heuristic regex from a baseline sample value."""
+    if not sample or not sample.strip():
+        return None
+    s = sample.strip()
+    field_lower = field.lower()
+
+    if re.fullmatch(r"\d{1,2}-[A-Za-z]{3}-\d{4}", s):
+        return r"^\d{1,2}-[A-Za-z]{3}-\d{4}$"
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
+        return r"^\d{4}-\d{2}-\d{2}$"
+    if re.fullmatch(r"\$[\d,]+(?:\.\d{2})?", s):
+        return r"^\$[\d,]+(?:\.\d{2})?$"
+    if "@" in s and re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", s):
+        return r"^[^\s@]+@[^\s@]+\.[^\s@]+$"
+    if re.fullmatch(r"[\d\s\-().+]+", s) and sum(c.isdigit() for c in s) >= 7:
+        return r"^[\d\s\-().+]+$"
+
+    prefix_match = re.fullmatch(r"([A-Z]+)-([\w-]+)", s, re.IGNORECASE)
+    if prefix_match:
+        prefix = prefix_match.group(1).upper()
+        suffix = prefix_match.group(2)
+        if suffix.isdigit():
+            if "invoice" in field_lower or prefix == "INV":
+                return r"^INV-\d+$"
+            if "policy" in field_lower or prefix == "POL":
+                return r"^POL-\d+$"
+            return rf"^{re.escape(prefix)}-\d+$"
+        return rf"^{re.escape(prefix)}-[\w-]+$"
+
+    if re.fullmatch(r"[\w-]+", s) and any(c.isdigit() for c in s):
+        return r"^[\w-]+$"
+
+    return None
+
+
+def value_matches_pattern(value: str, pattern: str) -> bool:
+    try:
+        return re.fullmatch(pattern, value.strip()) is not None
+    except re.error:
+        return False
 
 
 def get_zone_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -217,6 +271,11 @@ def extract_field_value(text: str, field: str, label_starts: list[int] | None = 
     return text[start:end].strip()
 
 
+def _normalize_masked_compare(text: str, normalize: Callable[[str], str]) -> str:
+    """Masked field compare always collapses whitespace; normalize handles case."""
+    return normalize(" ".join(text.split()))
+
+
 def mask_ruled_fields(text: str, ruled_fields: list[str], label_starts: list[int] | None = None) -> str:
     if not ruled_fields:
         return text
@@ -224,7 +283,7 @@ def mask_ruled_fields(text: str, ruled_fields: list[str], label_starts: list[int
     if label_starts is None:
         label_starts = discover_label_starts(text)
 
-    spans: list[tuple[int, int]] = []
+    spans: list[tuple[int, int, str]] = []
     for field in ruled_fields:
         pos = _find_label_pos(text, field)
         if pos < 0:
@@ -235,22 +294,18 @@ def mask_ruled_fields(text: str, ruled_fields: list[str], label_starts: list[int
             value_start += 1
         value_end = _value_end(text, value_start, label_starts, pos)
         if value_end > value_start:
-            spans.append((value_start, value_end))
+            spans.append((value_start, value_end, MASK))
+        else:
+            # Label present but value empty — match parser's double-space field separator.
+            spans.append((value_start, value_start, f"  {MASK}"))
 
     if not spans:
         return text
 
-    spans.sort()
-    merged: list[tuple[int, int]] = []
-    for start, end in spans:
-        if merged and start <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
-        else:
-            merged.append((start, end))
-
+    spans.sort(key=lambda s: s[0], reverse=True)
     result = text
-    for start, end in reversed(merged):
-        result = result[:start] + MASK + result[end:]
+    for start, end, repl in spans:
+        result = result[:start] + repl + result[end:]
     return result
 
 
@@ -354,6 +409,8 @@ def compare_block_text(
 
     applicable_fields: list[str] = []
     for rule in field_rules:
+        if not rule.get("ignore_dynamic", True):
+            continue
         field = rule["field"]
         if not _rule_matches_block(rule, inc_block, page_num):
             continue
@@ -375,8 +432,12 @@ def compare_block_text(
 
     ref_labels = discover_label_starts(ref_content)
     inc_labels = discover_label_starts(inc_content)
-    ref_masked = normalize(mask_ruled_fields(ref_content, applicable_fields, ref_labels))
-    inc_masked = normalize(mask_ruled_fields(inc_content, applicable_fields, inc_labels))
+    ref_masked = _normalize_masked_compare(
+        mask_ruled_fields(ref_content, applicable_fields, ref_labels), normalize
+    )
+    inc_masked = _normalize_masked_compare(
+        mask_ruled_fields(inc_content, applicable_fields, inc_labels), normalize
+    )
 
     if ref_masked != inc_masked:
         return [
@@ -391,6 +452,12 @@ def compare_block_text(
             )
         ]
 
+    required_fields = {r["field"].lower() for r in get_required_field_rules(rules)}
+    pattern_by_field = {
+        r["field"].lower(): r["pattern"]
+        for r in get_field_rules(rules)
+        if r.get("pattern")
+    }
     diffs: list[dict[str, Any]] = []
     for field in applicable_fields:
         ref_val = extract_field_value(ref_content, field, ref_labels)
@@ -398,6 +465,11 @@ def compare_block_text(
         if ref_val is None and inc_val is None:
             continue
         if ref_val != inc_val:
+            if field.lower() in required_fields and not (inc_val or "").strip():
+                continue
+            pattern = pattern_by_field.get(field.lower())
+            if pattern and (inc_val or "").strip() and not value_matches_pattern(inc_val, pattern):
+                continue
             diffs.append(
                 _make_text_diff(
                     page_num,
@@ -458,3 +530,115 @@ def align_blocks(
                 pairs.append((ref_block, None, page_num))
 
     return pairs
+
+
+def _scan_field_in_document(parsed: dict[str, Any], rule: dict[str, Any]) -> dict[str, Any]:
+    field = rule["field"]
+    found_label = False
+    fallback: dict[str, Any] = {"value": "", "bbox": None, "page": rule.get("page") or 1}
+
+    for page in parsed.get("pages", []):
+        page_num = page["page_number"]
+        if rule.get("page") is not None and rule["page"] != page_num:
+            continue
+        for block in page.get("blocks", []):
+            if block.get("type") != "text":
+                continue
+            if not _rule_matches_block(rule, block, page_num):
+                continue
+            content = block.get("content", "")
+            if _find_label_pos(content, field) < 0:
+                continue
+            found_label = True
+            labels = discover_label_starts(content)
+            value = extract_field_value(content, field, labels)
+            if value and value.strip():
+                return {"ok": True, "value": value.strip(), "bbox": block.get("bbox"), "page": page_num}
+            fallback = {"value": (value or "").strip(), "bbox": block.get("bbox"), "page": page_num}
+
+    if not found_label:
+        return {"ok": False, "reason": "missing", "value": None, "bbox": None, "page": rule.get("page") or 1}
+    return {"ok": False, "reason": "empty", **fallback}
+
+
+def validate_field_rules(
+    ref_parsed: dict[str, Any],
+    inc_parsed: dict[str, Any],
+    rules: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    diffs: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    for rule in get_validated_field_rules(rules):
+        field = rule["field"]
+        dedupe_key = f"{field.lower()}:{rule.get('page')}"
+        if dedupe_key in seen:
+            continue
+        seen.add(dedupe_key)
+
+        inc = _scan_field_in_document(inc_parsed, rule)
+        ref = _scan_field_in_document(ref_parsed, rule)
+        ref_val = ref.get("value") if ref.get("ok") else ref.get("value")
+        required = rule.get("required")
+        pattern = rule.get("pattern")
+
+        if required and not inc["ok"]:
+            if inc["reason"] == "missing":
+                description = f"Required field missing ({field})"
+                inc_val = None
+                bbox = None
+                page = inc["page"]
+            else:
+                description = f"Required field empty ({field})"
+                inc_val = inc.get("value") or ""
+                bbox = inc.get("bbox")
+                page = inc["page"]
+
+            diffs.append(
+                {
+                    "difference_id": f"d-{uuid.uuid4().hex[:8]}",
+                    "layer": "validation",
+                    "severity": DiffSeverity.CRITICAL.value,
+                    "classification": DiffClassification.MISSING_REQUIRED.value,
+                    "page": page,
+                    "bbox": bbox,
+                    "reference_value": ref_val,
+                    "incoming_value": inc_val,
+                    "description": description,
+                    "matched_rule": {"rule_type": "field", "field": field, "required": True},
+                }
+            )
+            continue
+
+        if pattern and inc["ok"]:
+            inc_val = inc["value"]
+            if not value_matches_pattern(inc_val, pattern):
+                diffs.append(
+                    {
+                        "difference_id": f"d-{uuid.uuid4().hex[:8]}",
+                        "layer": "validation",
+                        "severity": DiffSeverity.CRITICAL.value,
+                        "classification": DiffClassification.PATTERN_MISMATCH.value,
+                        "page": inc["page"],
+                        "bbox": inc.get("bbox"),
+                        "reference_value": ref_val,
+                        "incoming_value": inc_val,
+                        "description": f"Field value does not match pattern ({field})",
+                        "matched_rule": {
+                            "rule_type": "field",
+                            "field": field,
+                            "pattern": pattern,
+                        },
+                    }
+                )
+
+    return diffs
+
+
+def validate_required_fields(
+    ref_parsed: dict[str, Any],
+    inc_parsed: dict[str, Any],
+    rules: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Backward-compatible alias."""
+    return validate_field_rules(ref_parsed, inc_parsed, rules)

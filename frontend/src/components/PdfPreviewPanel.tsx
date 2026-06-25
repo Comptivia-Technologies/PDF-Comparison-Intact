@@ -6,6 +6,8 @@ const PDF_H = 842
 
 export function severityBorderClass(severity: string, classification?: string): string {
   if (classification === 'needs_review') return 'border-l-sky-500 bg-sky-50/40'
+  if (classification === 'missing_required') return 'border-l-red-600 bg-red-50/50'
+  if (classification === 'pattern_mismatch') return 'border-l-orange-500 bg-orange-50/50'
   switch (severity) {
     case 'critical':
       return 'border-l-red-500 bg-red-50/40'
@@ -22,6 +24,8 @@ export function severityBorderClass(severity: string, classification?: string): 
 
 export function severityRingClass(severity: string, classification?: string): string {
   if (classification === 'needs_review') return 'ring-2 ring-sky-400 ring-offset-2'
+  if (classification === 'missing_required') return 'ring-2 ring-red-600 ring-offset-2'
+  if (classification === 'pattern_mismatch') return 'ring-2 ring-orange-400 ring-offset-2'
   switch (severity) {
     case 'critical':
       return 'ring-2 ring-red-500 ring-offset-2'

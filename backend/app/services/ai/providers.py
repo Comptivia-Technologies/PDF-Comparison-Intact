@@ -4,6 +4,7 @@ from typing import Any
 from openai import AsyncOpenAI
 
 from app.core.config import settings
+from app.services.rules.engine import infer_pattern_from_sample
 
 DYNAMIC_HINTS = (
     "name", "date", "number", "num", "#", "phone", "email", "address",
@@ -23,6 +24,13 @@ def _get_client() -> AsyncOpenAI | None:
     return AsyncOpenAI(api_key=settings.openai_api_key)
 
 
+def _suggestion_pattern(item: dict[str, Any], candidate: dict[str, Any]) -> str | None:
+    raw = item.get("pattern")
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip()
+    return infer_pattern_from_sample(candidate.get("sample_value"), candidate["field"])
+
+
 def _heuristic_suggest(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     for candidate in candidates:
@@ -34,13 +42,18 @@ def _heuristic_suggest(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]
         if not matched:
             continue
         confidence = min(0.92, 0.55 + len(matched) * 0.12)
+        pattern = infer_pattern_from_sample(candidate.get("sample_value"), field)
+        reason = f"Label looks like a per-document field ({', '.join(matched[:3])})"
+        if pattern:
+            reason += f"; suggested pattern from sample"
         results.append(
             {
                 "field": field,
-                "reason": f"Label looks like a per-document field ({', '.join(matched[:3])})",
+                "reason": reason,
                 "confidence": round(confidence, 2),
                 "page": candidate.get("page"),
                 "sample_value": candidate.get("sample_value"),
+                "pattern": pattern,
                 "source": "heuristic",
             }
         )
@@ -61,12 +74,14 @@ def _enrich_suggestion(item: dict[str, Any], candidate_map: dict[str, dict[str, 
             confidence = max(0.0, min(1.0, float(confidence)))
         except (TypeError, ValueError):
             confidence = None
+    pattern = _suggestion_pattern(item, base)
     return {
         "field": base["field"],
         "reason": item.get("reason") or "Likely dynamic field",
         "confidence": confidence,
         "page": base.get("page"),
         "sample_value": base.get("sample_value"),
+        "pattern": pattern,
         "source": "ai",
     }
 
@@ -88,9 +103,12 @@ async def suggest_field_rules(
         "You suggest dynamic field ignore rules for a PDF template comparison system. "
         "Dynamic fields change on every submission (names, IDs, dates, amounts, addresses). "
         "Do NOT suggest static boilerplate (terms, legal notices, fixed headers). "
+        "When a candidate has sample_value, suggest a Python regex pattern (fullmatch) that "
+        "describes valid incoming values. Use anchors ^ and $. "
         "Return ONLY valid JSON: "
-        '{"suggestions":[{"field":"...","reason":"...","confidence":0.0}]} '
-        "Use only field names from the candidates list. confidence is 0.0 to 1.0."
+        '{"suggestions":[{"field":"...","reason":"...","confidence":0.0,"pattern":"^...$"}]} '
+        "Use only field names from the candidates list. confidence is 0.0 to 1.0. "
+        "pattern is optional but recommended when sample_value is present."
     )
     payload = {
         "template": template_name,

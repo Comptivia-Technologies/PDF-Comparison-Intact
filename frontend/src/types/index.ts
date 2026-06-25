@@ -13,6 +13,9 @@ export interface FieldRule {
   is_active?: boolean
   page?: number | null
   bbox?: number[] | null
+  ignore_dynamic?: boolean
+  required?: boolean
+  pattern?: string | null
 }
 
 export interface RuleSuggestion {
@@ -21,6 +24,7 @@ export interface RuleSuggestion {
   confidence?: number | null
   page?: number | null
   sample_value?: string | null
+  pattern?: string | null
   source: string
 }
 
@@ -62,6 +66,8 @@ export interface ComparisonResult {
     critical?: number
     warning?: number
     ignored?: number
+    required_violations?: number
+    pattern_violations?: number
   }
   scores: Record<string, unknown>
   ai_summary: string | null

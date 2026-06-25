@@ -15,6 +15,8 @@ class DiffClassification(str, Enum):
     UNEXPECTED = "unexpected"
     EXPECTED_DYNAMIC = "expected_dynamic"
     NEEDS_REVIEW = "needs_review"
+    MISSING_REQUIRED = "missing_required"
+    PATTERN_MISMATCH = "pattern_mismatch"
 
 
 class ComparisonConfig(BaseModel):
@@ -43,6 +45,9 @@ class FieldRuleCreate(BaseModel):
     rule_type: str = "field"
     page: int | None = None
     bbox: list[float] | None = None
+    ignore_dynamic: bool = True
+    required: bool = False
+    pattern: str | None = None
 
 
 class FieldRule(BaseModel):
@@ -52,6 +57,9 @@ class FieldRule(BaseModel):
     is_active: bool = True
     page: int | None = None
     bbox: list[float] | None = None
+    ignore_dynamic: bool = True
+    required: bool = False
+    pattern: str | None = None
 
 
 class RuleSuggestion(BaseModel):
@@ -60,6 +68,7 @@ class RuleSuggestion(BaseModel):
     confidence: float | None = None
     page: int | None = None
     sample_value: str | None = None
+    pattern: str | None = None
     source: str = "heuristic"
 
 

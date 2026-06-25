@@ -1,0 +1,24 @@
+[
+  {
+    "rule_type": "field",
+    "field": "Customer",
+    "page": 1,
+    "bbox": null,
+    "priority": 10,
+    "is_active": true,
+    "ignore_dynamic": true,
+    "required": true,
+    "pattern": null
+  },
+  {
+    "rule_type": "field",
+    "field": "Policy Number",
+    "page": 1,
+    "bbox": null,
+    "priority": 10,
+    "is_active": true,
+    "ignore_dynamic": true,
+    "required": true,
+    "pattern": "^POL-\\d{6}$"
+  }
+]
