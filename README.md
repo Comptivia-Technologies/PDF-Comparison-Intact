@@ -1,150 +1,221 @@
 # DocuCompare
 
-Folder-based PDF comparison against baseline templates. No database — everything lives under `data/`.
+Folder-based PDF comparison against baseline templates using **Azure Document Intelligence (ADI)**. No database — everything lives under `data/`.
 
 ## What it does
 
-- Compare an incoming PDF to a **baseline** template PDF
-- Ignore dynamic fields via **field rules** in `rules.json` — values are masked only until the next detected label (colon or double-space). Optional **zone rules** with `bbox` for hard layouts.
+Compare an incoming PDF to a **baseline** template PDF. All document understanding runs through Azure ADI (`prebuilt-layout`).
 
-### rules.json examples
+### Comparison layers (in order)
 
-**Field rule** — ignore only that label's value:
+| Layer | Description |
+|-------|-------------|
+| **Structural** | Page count mismatch |
+| **Field** | Label/value pairs from header tables and text blocks; rules control ignore/required/pattern |
+| **Table** | Line-item rows matched by description column; cell-level row diffs |
+| **Visual** | Images/figures/logos via ADI `figures` — missing, added, moved, caption change |
+| **Text** | Residual paragraph blocks only (boilerplate not covered above) |
+| **Layout** | Position/size deviation between matched residual blocks |
 
-```json
-{ "rule_type": "field", "field": "Invoice Number", "priority": 10 }
-```
+### Field rules (`rules.json`)
 
-**Field rule with bbox** — apply only when text block overlaps the region:
+- **Ignore dynamic** — mask value changes for labels like Invoice Number, Customer, dates
+- **Required** — incoming document must have a non-empty value
+- **Pattern** — incoming value must match a Python regex (e.g. `^POL-[\w-]+$`)
+- **Zone rules** — ignore all text changes inside a bbox (JSON only)
 
-```json
-{
-  "rule_type": "field",
-  "field": "Customer",
-  "page": 1,
-  "bbox": [80, 300, 250, 330],
-  "priority": 10
-}
-```
+### Other features
 
-**Zone rule** — ignore any text change inside the bbox (edit in JSON; UI shows zone rules):
+- Template management (baseline upload, rules, AI/heuristic rule suggestions)
+- Manual compare upload + inbox folder batch processing
+- Export results to `data/exports/{export_id}/`
+- Optional OpenAI summary and AI rule suggestions
+- PDF preview in the UI (browser native viewer via served PDF files)
 
-```json
-{
-  "rule_type": "zone",
-  "field": "Customer",
-  "page": 1,
-  "bbox": [80, 300, 250, 330],
-  "priority": 10
-}
-```
-- Strict **global compare defaults** (max sensitivity): case-sensitive text, tight layout/visual thresholds
-- Visual checks: header band, **watermark/background band** (middle of page), full page, embedded images
-- Optional OpenAI summary when `OPENAI_API_KEY` is set
-- Save results to `data/exports/{export_id}/`
+## Not included (removed with ADI-only migration)
+
+- PyMuPDF / local PDF parsing
+- Pixel/perceptual **full-page** comparison (watermarks as faint backgrounds may be missed)
+- PNG thumbnails and evidence overlays with bbox highlights (figure bboxes stored; UI overlay later)
+- opencv, Pillow, numpy, imagehash
 
 ## Folder layout
 
 ```
 data/
   templates/{slug}/
-    baseline.pdf      # required
-    rules.json        # optional — field rules for dynamic text
-    meta.json         # optional — display name only (auto-created by UI)
-  inbox/{slug}/       # drop PDFs here, then call POST /api/inbox/process
+    baseline.pdf       # required
+    adi_cache.json     # cached ADI parse of baseline (auto-generated, schema v3)
+    rules.json         # field / zone rules
+    meta.json          # display name
+  inbox/{slug}/        # drop PDFs, then POST /api/inbox/process
   exports/{export_id}/
     result.json
     incoming.pdf
-    evidence_page_1.png
+    adi_incoming.json  # ADI parse of incoming PDF
 ```
 
-See `rules.json` examples above. Comparison settings are **global** (in code defaults), not per-template files.
+## Configuration
+
+Copy `.env.example` to `.env`:
+
+```env
+AZURE_DI_ENDPOINT=https://your-resource.cognitiveservices.azure.com/
+AZURE_DI_KEY=your-key
+AZURE_DI_MODEL=prebuilt-layout
+
+OPENAI_API_KEY=          # optional
+```
+
+**Azure DI is required.** Comparisons fail with HTTP 503 if not configured.
 
 ## API
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/api/templates` | List templates |
-| POST | `/api/templates?slug=` | Upload baseline PDF (creates folder) |
-| PUT | `/api/templates/{slug}/baseline` | Replace baseline PDF |
-| PATCH | `/api/templates/{slug}` | Update display name |
-| GET | `/api/templates/{slug}/baseline/thumbnail/{page}` | Baseline page preview |
-| GET | `/api/templates/{slug}/rules` | List rules |
-| POST | `/api/templates/{slug}/rules` | Add rule (writes rules.json) |
-| DELETE | `/api/templates/{slug}/rules/{index}` | Remove rule |
-| POST | `/api/compare?slug=` | Upload PDF and compare |
-| POST | `/api/inbox/process?slug=` | Process pending PDFs in `data/inbox/{slug}/` |
-| POST | `/api/inbox/process` | Process inbox for all templates |
-| GET | `/api/exports` | List saved comparisons |
-| GET | `/api/exports/{id}` | Get comparison result |
+| POST | `/api/templates?slug=` | Upload baseline PDF |
+| PUT | `/api/templates/{slug}/baseline` | Replace baseline (refreshes ADI cache) |
+| GET | `/api/templates/{slug}/baseline/pdf` | Download baseline PDF |
+| GET | `/api/templates/{slug}/baseline/pages` | Page count |
+| GET/POST/DELETE | `/api/templates/{slug}/rules` | Manage rules |
+| POST | `/api/templates/{slug}/rules/suggest` | AI/heuristic rule suggestions |
+| POST | `/api/compare?slug=` | Upload and compare (ADI on incoming) |
+| POST | `/api/inbox/process` | Process inbox PDFs |
+| GET | `/api/exports` | List results |
+| GET | `/api/exports/{id}` | Comparison result |
+| GET | `/api/exports/{id}/pdf` | Download incoming PDF |
 
 Docs: http://localhost:8000/docs
 
-## Core components
-
-| Layer | Role |
-|-------|------|
-| **FastAPI** | REST API |
-| **PyMuPDF** | PDF parsing, rendering, evidence overlays |
-| **Comparison engine** | Text, layout, visual, structural diffs |
-| **Rules engine** | Dynamic field exclusion from `rules.json` |
-| **OpenAI** | Optional plain-language summary |
-| **React + Vite** | Compare UI and results viewer |
-
 ## Packages
 
-**Backend:** fastapi, uvicorn, pydantic, PyMuPDF, Pillow, opencv-python-headless, imagehash, numpy, openai
+**Backend:** fastapi, uvicorn, pydantic, azure-ai-documentintelligence, azure-core, openai (optional)
 
-**Frontend:** react, react-router-dom, vite, tailwindcss, lucide-react
+**Frontend:** react, vite, tailwindcss
 
 ## Run locally
 
-### 1. Setup
-
-```bash
-cp .env.example .env
-# Optional: set OPENAI_API_KEY
-
-mkdir -p data/templates/my_form
-# Or use the Templates page in the UI to upload baseline.pdf
-```
-
-### 2. Backend
-
-```bash
-cd backend
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1          # Windows
-python -m pip install -r requirements.txt
-cd ..
+```powershell
+# Backend
+pip install -r backend/requirements.txt
 python -m uvicorn app.main:app --reload --port 8000 --app-dir backend
+
+# Frontend
+cd frontend && npm install && npm run dev
 ```
 
-### 3. Frontend
+Open http://localhost:5173
 
-```bash
-cd frontend
-npm install
-npm run dev
+## Typical workflow
+
+1. Create a template with a baseline PDF (ADI analyzes and caches `adi_cache.json`)
+2. Add field rules manually or via **AI Suggest**
+3. Compare an incoming PDF (ADI analyzes incoming; baseline uses cache)
+4. Review differences: critical / warning / ignored / validation
+5. Optional: drop files in `data/inbox/{slug}/` and call inbox process
+
+## Cost note
+
+Each **new incoming PDF** triggers one ADI call. Baseline is cached after upload/replace. Cache is refreshed automatically when the parser schema version changes.
+
+---
+
+## How comparison works (code flow)
+
+```mermaid
+flowchart TB
+  subgraph API
+    R["POST /api/compare?slug="]
+  end
+
+  subgraph Runner["compare_runner.run_comparison()"]
+    LB[load_baseline]
+    LR[load_rules + comparison config]
+    RB["load_or_parse_baseline() — cache or ADI"]
+    IP["parse_document() — ADI on incoming"]
+    CD[compare_documents]
+    AI[generate_comparison_summary]
+    EX[save export + adi_incoming.json]
+  end
+
+  subgraph Parse["adi_parser.convert_adi_result()"]
+    P[paragraph blocks]
+    T[structured tables]
+    D[dedupe overlapping blocks]
+    PV["schema_version: 4 + figure crops"]
+  end
+
+  subgraph Engine["comparison/engine.compare_documents()"]
+    S[structural: page count]
+    F[field layer]
+    TB[table layer]
+    TX[residual text + layout]
+    DD[dedupe_differences]
+  end
+
+  R --> Runner
+  LB --> RB
+  RB --> Parse
+  IP --> Parse
+  RB --> CD
+  IP --> CD
+  LR --> CD
+  CD --> S --> F --> TB --> TX --> DD
+  DD --> AI --> EX
 ```
 
-UI: http://localhost:5173
+### Step 1 — Parse (`adi_parser.py`)
 
-### Inbox processing (on demand)
+1. **`analyze_pdf_document()`** calls Azure ADI `prebuilt-layout` with `output=figures` and returns the analyze result plus `operation_id` for figure crop download.
+2. **`convert_adi_result()`** builds:
+   - **`pages[].blocks`** — paragraph text outside table cells
+   - **`tables[]`** — structured rows with `cells`, `bbox`, `page_number`
+   - **`figures[]`** — images/charts/logos with `id`, `bbox`, optional `caption`, and **`crop_path`** (relative PNG path after download)
+   - **`dedupe_blocks()`** — removes overlapping paragraph blocks
+3. **`save_figure_crops()`** downloads ADI figure PNGs via `get_analyze_result_figure()`:
+   - Baseline: `data/templates/{slug}/figures/{figure_id}.png`
+   - Incoming: `data/exports/{export_id}/figures/{figure_id}.png`
+4. Baseline parse is saved to **`adi_cache.json`** (schema version **4**). Stale caches (older schema or missing crop files) re-parse on next compare.
 
-```bash
-# Drop PDF into data/inbox/my_form/, then:
-curl -X POST "http://localhost:8000/api/inbox/process?slug=my_form"
+### Step 2 — Orchestrate (`compare_runner.py`)
+
+```python
+ref_parsed = await load_or_parse_baseline(slug, ref_bytes)
+inc_parsed = await parse_document(incoming_bytes, figures_dir=export_path / "figures")
+result = compare_documents(ref_parsed, inc_parsed, rules, config)
 ```
 
-Processed files are renamed to `.pdf.processed`.
+### Step 3 — Compare (`comparison/engine.py`)
 
-## Docker
+| Order | Module | What it does |
+|-------|--------|--------------|
+| 1 | `engine` | Page count check |
+| 2 | `fields.compare_fields_layer()` | For each field (rules + discovered labels): extract value from **key-value tables** and text blocks; apply ignore/required/pattern |
+| 3 | `tables.compare_tables_layer()` | Line-item tables only |
+| 4 | `figures.compare_figures_layer()` | ADI figures: missing / added / moved / caption (zone rules apply) |
+| 5 | `engine._compare_residual_blocks()` | Remaining paragraph blocks |
+| 6 | `rules.engine.dedupe_differences()` | Collapse duplicate diffs |
 
-```bash
-cp .env.example .env
-docker compose up --build
-```
+### Step 4 — Field extraction (`rules/engine.py`)
 
-- UI: http://localhost:3000
-- API: http://localhost:8000/docs
+- **`_scan_field_in_tables()`** — 2-column ADI tables (`Invoice Number | INV-…`)
+- **`_scan_field_in_document()`** — text blocks with `Label: value` or gap-separated labels
+- **`compare_block_text()`** — masking for residual blocks when rules apply
+
+### Step 5 — Export
+
+Writes `data/exports/{export_id}/result.json`, `incoming.pdf`, `adi_incoming.json`, and `figures/*.png` for incoming document figures.
+
+### Example result (luxe template)
+
+With rules for Invoice Number, Policy Number, Invoice Date, Customer (required):
+
+| Diff | Severity |
+|------|----------|
+| Customer empty | critical (required) |
+| Invoice / Policy number changed | ignored (dynamic) |
+| TOTAL DUE $1,050 → $2,050 | critical |
+| Premium line items changed | critical (table) |
+
+Previously this produced **15 noisy block-level diffs**; now **6 focused diffs** (4 critical, 2 ignored).

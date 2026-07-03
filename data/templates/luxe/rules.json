@@ -1,61 +1,26 @@
 [
   {
-    "rule_type": "field",
     "field": "Invoice Number",
-    "page": null,
-    "bbox": null,
-    "priority": 10,
-    "is_active": true,
     "ignore_dynamic": true,
-    "required": false
+    "pattern": "^INV-[\\w-]+$",
+    "priority": 10
   },
   {
-    "rule_type": "field",
-    "field": "Accidental Coverage",
-    "page": 1,
-    "bbox": null,
-    "priority": 10,
-    "is_active": true,
+    "field": "Policy Number",
     "ignore_dynamic": true,
-    "required": false
+    "pattern": "^POL-[\\w-]+$",
+    "priority": 10
   },
   {
-    "rule_type": "field",
+    "field": "Invoice Date",
+    "ignore_dynamic": true,
+    "pattern": "^\\d{1,2}-[A-Za-z]{3}-\\d{4}$",
+    "priority": 10
+  },
+  {
     "field": "Customer",
-    "page": 1,
-    "bbox": null,
-    "priority": 10,
-    "is_active": true,
     "ignore_dynamic": true,
-    "required": false
-  },
-  {
-    "rule_type": "field",
-    "field": "Annual",
-    "page": 1,
-    "bbox": null,
-    "priority": 10,
-    "is_active": true,
-    "ignore_dynamic": true,
-    "required": false
-  },
-  {
-    "rule_type": "field",
-    "field": "Coverage Period",
-    "page": 1,
-    "bbox": null,
-    "priority": 10,
-    "is_active": true,
-    "ignore_dynamic": true,
-    "required": true
-  },
-  {
-    "rule_type": "field",
-    "field": "TOTAL DUE",
-    "priority": 10,
-    "is_active": true,
-    "page": 1,
-    "ignore_dynamic": true,
-    "required": true
+    "required": true,
+    "priority": 5
   }
 ]

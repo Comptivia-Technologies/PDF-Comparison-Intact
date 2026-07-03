@@ -7,6 +7,10 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
 
+    azure_di_endpoint: str = ""
+    azure_di_key: str = ""
+    azure_di_model: str = "prebuilt-layout"
+
     api_host: str = "0.0.0.0"
     api_port: int = 8000
     cors_origins: str = "http://localhost:5173,http://localhost:3000"

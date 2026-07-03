@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, AlertTriangle, CheckCircle2, Eye, EyeOff } from 'lucide-react'
 import { api } from '../api/client'
 import type { ComparisonResult, Difference, ExportSummary } from '../types'
 import { PageHeader, StatusBadge, LoadingSpinner } from '../components/UI'
-import { PdfPreviewPanel, PageThumbnailStrip, severityBorderClass, severityRingClass } from '../components/PdfPreviewPanel'
+import { PdfPreviewPanel, PageNavigatorStrip, severityBorderClass, severityRingClass } from '../components/PdfPreviewPanel'
 
 export default function ResultDetailPage() {
   const { exportId } = useParams()
@@ -35,20 +35,13 @@ export default function ResultDetailPage() {
 
   useEffect(() => {
     if (selectedDiff) {
-      setPage(selectedDiff.page)
+      setPage(Math.max(1, selectedDiff.page))
       diffRefs.current[selectedDiff.difference_id]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
     }
   }, [selectedId, selectedDiff?.difference_id, selectedDiff?.page])
 
-  const baselineImageUrl = useCallback(
-    (p: number, zoom: number) => api.baselineThumbnailUrl(result?.slug ?? '', p, zoom),
-    [result?.slug],
-  )
-
-  const evidenceImageUrl = useCallback(
-    (p: number, zoom: number) => api.evidenceUrl(exportId ?? '', p, zoom),
-    [exportId],
-  )
+  const baselinePdfUrl = result?.slug ? api.baselinePdfUrl(result.slug) : ''
+  const incomingPdfUrl = exportId ? api.exportPdfUrl(exportId) : ''
 
   if (loading) return <div className="page-shell"><LoadingSpinner /></div>
   if (error || !result || !exportId) {
@@ -71,7 +64,6 @@ export default function ResultDetailPage() {
   })
 
   const passed = result.summary?.passed
-  const highlightBbox = selectedDiff?.page === page ? selectedDiff.bbox : null
   const needsReviewCount = result.differences.filter((d) => d.classification === 'needs_review').length
   const requiredViolations = result.summary.required_violations
     ?? result.differences.filter((d) => d.classification === 'missing_required').length
@@ -80,7 +72,7 @@ export default function ResultDetailPage() {
 
   const selectDiff = (d: Difference) => {
     setSelectedId(d.difference_id)
-    setPage(d.page)
+    setPage(Math.max(1, d.page))
   }
 
   return (
@@ -126,16 +118,15 @@ export default function ResultDetailPage() {
       <div className="mb-4 grid gap-4 lg:grid-cols-2">
         <PdfPreviewPanel
           title="Baseline"
-          getImageUrl={baselineImageUrl}
+          pdfUrl={baselinePdfUrl}
           page={page}
           pageCount={pageCount}
           onPageChange={setPage}
-          highlightBbox={highlightBbox}
           maxHeight="calc(100vh - 14rem)"
         />
         <PdfPreviewPanel
-          title="Evidence"
-          getImageUrl={evidenceImageUrl}
+          title="Incoming"
+          pdfUrl={incomingPdfUrl}
           page={page}
           pageCount={pageCount}
           onPageChange={setPage}
@@ -144,11 +135,10 @@ export default function ResultDetailPage() {
         />
       </div>
 
-      <PageThumbnailStrip
+      <PageNavigatorStrip
         pageCount={pageCount}
         currentPage={page}
         onSelect={setPage}
-        thumbnailUrl={(p) => api.evidenceUrl(exportId, p, 0.4)}
       />
 
       <div className="mt-6 card p-0">
@@ -164,8 +154,8 @@ export default function ResultDetailPage() {
               <option value="pattern_mismatch">Pattern mismatch</option>
               <option value="ignored">Ignored</option>
               <option value="layer:validation">Validation</option>
+              <option value="layer:text">Text</option>
               <option value="layer:visual">Visual</option>
-              <option value="layer:field">Field</option>
             </select>
             <button type="button" className="btn-ghost text-xs" onClick={() => setShowIgnored(!showIgnored)}>
               {showIgnored ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}

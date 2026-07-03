@@ -486,10 +486,50 @@ def compare_block_text(
     return diffs
 
 
+def _bbox_center(bbox: list[float]) -> tuple[float, float]:
+    if len(bbox) < 4:
+        return (0.0, 0.0)
+    return ((bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2)
+
+
+def _center_distance(a: list[float], b: list[float]) -> float:
+    ax, ay = _bbox_center(a)
+    bx, by = _bbox_center(b)
+    return ((ax - bx) ** 2 + (ay - by) ** 2) ** 0.5
+
+
+def _match_score(ref_block: dict[str, Any], inc_block: dict[str, Any]) -> float:
+    ref_content = (ref_block.get("content") or "").strip().lower()
+    inc_content = (inc_block.get("content") or "").strip().lower()
+    if not ref_content or not inc_content:
+        return 0.0
+    if ref_content == inc_content:
+        return 100.0
+    if ref_content in inc_content or inc_content in ref_content:
+        return 85.0
+
+    ref_bbox = ref_block.get("bbox") or []
+    inc_bbox = inc_block.get("bbox") or []
+    proximity = 0.0
+    if len(ref_bbox) >= 4 and len(inc_bbox) >= 4:
+        dist = _center_distance(ref_bbox, inc_bbox)
+        proximity = max(0.0, 1.0 - dist / 2.0)
+
+    ref_words = set(ref_content.split())
+    inc_words = set(inc_content.split())
+    overlap = 0.0
+    if ref_words and inc_words:
+        overlap = len(ref_words & inc_words) / max(len(ref_words), len(inc_words))
+
+    return overlap * 60.0 + proximity * 40.0
+
+
 def align_blocks(
     ref_pages: list[dict[str, Any]], inc_pages: list[dict[str, Any]]
-) -> list[tuple[dict[str, Any], dict[str, Any] | None, int]]:
+) -> tuple[list[tuple[dict[str, Any], dict[str, Any] | None, int]], list[tuple[dict[str, Any], int]]]:
     pairs: list[tuple[dict[str, Any], dict[str, Any] | None, int]] = []
+    unmatched_incoming: list[tuple[dict[str, Any], int]] = []
+
     for ref_page in ref_pages:
         page_num = ref_page["page_number"]
         inc_page = next((p for p in inc_pages if p["page_number"] == page_num), None)
@@ -505,37 +545,95 @@ def align_blocks(
         for ref_block in ref_page.get("blocks", []):
             if ref_block.get("type") != "text":
                 continue
-            ref_content = ref_block.get("content", "").strip().lower()
             best_match = None
-            best_score = 0
+            best_score = 0.0
             for inc_block in inc_text_blocks:
                 if inc_block["id"] in used_inc:
                     continue
-                inc_content = inc_block.get("content", "").strip().lower()
-                if ref_content == inc_content:
+                score = _match_score(ref_block, inc_block)
+                if score > best_score:
+                    best_score = score
                     best_match = inc_block
-                    best_score = 100
-                    break
-                ref_words = set(ref_content.split())
-                inc_words = set(inc_content.split())
-                if ref_words and inc_words:
-                    overlap = len(ref_words & inc_words) / max(len(ref_words), len(inc_words))
-                    if overlap > best_score:
-                        best_score = overlap
-                        best_match = inc_block
-            if best_match and best_score > 0.3:
+            if best_match and best_score >= 35.0:
                 used_inc.add(best_match["id"])
                 pairs.append((ref_block, best_match, page_num))
             else:
                 pairs.append((ref_block, None, page_num))
 
-    return pairs
+        for inc_block in inc_text_blocks:
+            if inc_block["id"] not in used_inc:
+                unmatched_incoming.append((inc_block, page_num))
+
+    return pairs, unmatched_incoming
+
+
+def dedupe_differences(differences: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen: set[tuple[Any, ...]] = set()
+    result: list[dict[str, Any]] = []
+    for diff in differences:
+        rule = diff.get("matched_rule") or {}
+        field = (rule.get("field") or "").lower()
+        if field:
+            key = (diff.get("page"), diff.get("classification"), field, diff.get("layer"))
+        else:
+            ref = (diff.get("reference_value") or "")[:120]
+            inc = (diff.get("incoming_value") or "")[:120]
+            key = (diff.get("page"), diff.get("classification"), ref, inc, diff.get("layer"))
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(diff)
+    return result
+
+
+def _is_key_value_table(table: dict[str, Any]) -> bool:
+    rows = table.get("rows") or []
+    if not rows:
+        return False
+    if any(len(row.get("cells") or []) > 2 for row in rows):
+        return False
+    return all(len(row.get("cells") or []) >= 2 for row in rows)
+
+
+def _scan_field_in_tables(parsed: dict[str, Any], field: str) -> dict[str, Any] | None:
+    label_key = field.strip().rstrip(":").lower()
+    fallback: dict[str, Any] | None = None
+
+    for table in parsed.get("tables") or []:
+        if not _is_key_value_table(table):
+            continue
+        page_num = table.get("page_number", 1)
+        for row in table.get("rows") or []:
+            cells = row.get("cells") or []
+            if len(cells) < 2:
+                continue
+            label = cells[0].strip().rstrip(":")
+            if label.lower() != label_key:
+                continue
+            value = (cells[1] or "").strip()
+            result = {
+                "value": value,
+                "bbox": row.get("bbox"),
+                "page": row.get("page_number", page_num),
+            }
+            if value:
+                return {"ok": True, **result}
+            fallback = {"ok": False, "reason": "empty", **result}
+
+    return fallback
 
 
 def _scan_field_in_document(parsed: dict[str, Any], rule: dict[str, Any]) -> dict[str, Any]:
     field = rule["field"]
     found_label = False
     fallback: dict[str, Any] = {"value": "", "bbox": None, "page": rule.get("page") or 1}
+
+    table_hit = _scan_field_in_tables(parsed, field)
+    if table_hit and table_hit.get("ok"):
+        return table_hit
+    if table_hit and table_hit.get("reason") == "empty":
+        found_label = True
+        fallback = table_hit
 
     for page in parsed.get("pages", []):
         page_num = page["page_number"]

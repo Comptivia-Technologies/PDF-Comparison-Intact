@@ -1,5 +1,7 @@
+import json
+
 from fastapi import APIRouter, File, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import FileResponse
 
 from app.models.schemas import (
     ComparisonResult,
@@ -13,13 +15,14 @@ from app.models.schemas import (
 )
 from app.services.compare_runner import run_comparison
 from app.services.inbox_processor import process_inbox
-from app.services.parsing.pdf_parser import pdf_page_count, render_page_thumbnail, render_page_with_overlays
+from app.services.parsing.adi_parser import get_page_count, load_adi_cache, load_or_parse_baseline
 from app.services.rules.suggestions import suggest_rules_for_template
 from app.services.storage.exports import export_file_path, list_exports, load_export
 from app.services.storage.templates import (
     add_rule,
     create_template,
     delete_rule,
+    get_template_or_404,
     list_templates,
     load_baseline,
     load_rules,
@@ -42,13 +45,19 @@ async def upload_template(
     name: str | None = None,
 ):
     content = await file.read()
-    return create_template(slug, content, name)
+    template = create_template(slug, content, name)
+    await load_or_parse_baseline(slug, content)
+    return template
 
 
 @router.put("/templates/{slug}/baseline", response_model=TemplateInfo)
 async def replace_baseline(slug: str, file: UploadFile = File(...)):
     content = await file.read()
-    return update_baseline(slug, content)
+    template = update_baseline(slug, content)
+    from app.services.parsing.adi_parser import refresh_baseline_adi_cache
+
+    await refresh_baseline_adi_cache(slug, content)
+    return template
 
 
 @router.patch("/templates/{slug}", response_model=TemplateInfo)
@@ -56,17 +65,27 @@ async def rename_template(slug: str, payload: TemplateNameUpdate):
     return update_template_name(slug, payload.name)
 
 
-@router.get("/templates/{slug}/baseline/thumbnail/{page}")
-async def get_baseline_thumbnail(slug: str, page: int, zoom: float = 1.0):
-    baseline = load_baseline(slug)
-    thumb = render_page_thumbnail(baseline, page, zoom=zoom)
-    return Response(content=thumb, media_type="image/png")
+@router.get("/templates/{slug}/baseline/pdf")
+async def get_baseline_pdf(slug: str):
+    baseline = get_template_or_404(slug)
+    return FileResponse(
+        baseline,
+        media_type="application/pdf",
+        headers={
+            "Cache-Control": "no-cache",
+            "Content-Disposition": "inline",
+        },
+    )
 
 
 @router.get("/templates/{slug}/baseline/pages")
 async def get_baseline_pages(slug: str):
+    cached = load_adi_cache(slug)
+    if cached:
+        return {"page_count": get_page_count(cached)}
     baseline = load_baseline(slug)
-    return {"page_count": pdf_page_count(baseline)}
+    parsed = await load_or_parse_baseline(slug, baseline)
+    return {"page_count": get_page_count(parsed)}
 
 
 @router.get("/templates/{slug}/rules", response_model=list[FieldRule])
@@ -113,26 +132,30 @@ async def get_export(export_id: str):
     return load_export(export_id)
 
 
-@router.get("/exports/{export_id}/evidence/{page}")
-async def get_evidence(export_id: str, page: int, zoom: float = 1.5):
+@router.get("/exports/{export_id}/pdf")
+async def get_export_pdf(export_id: str):
     incoming = export_file_path(export_id, "incoming.pdf")
-    data = load_export(export_id)
-    diffs = [
-        d for d in data.get("differences", [])
-        if d.get("page") == page and d.get("severity") != "ignored"
-    ]
-    png = render_page_with_overlays(incoming.read_bytes(), page, diffs, zoom=zoom)
-    return Response(content=png, media_type="image/png")
-
-
-@router.get("/exports/{export_id}/thumbnail/{page}")
-async def get_thumbnail(export_id: str, page: int, zoom: float = 1.0):
-    incoming = export_file_path(export_id, "incoming.pdf")
-    thumb = render_page_thumbnail(incoming.read_bytes(), page, zoom=zoom)
-    return Response(content=thumb, media_type="image/png")
+    return FileResponse(
+        incoming,
+        media_type="application/pdf",
+        headers={
+            "Cache-Control": "no-cache",
+            "Content-Disposition": "inline",
+        },
+    )
 
 
 @router.get("/exports/{export_id}/pages")
 async def get_export_pages(export_id: str):
+    data = load_export(export_id)
+    if data.get("page_count"):
+        return {"page_count": data["page_count"]}
     incoming = export_file_path(export_id, "incoming.pdf")
-    return {"page_count": pdf_page_count(incoming.read_bytes())}
+    parsed_path = export_file_path(export_id, "adi_incoming.json")
+    if parsed_path.is_file():
+        parsed = json.loads(parsed_path.read_text(encoding="utf-8"))
+        return {"page_count": get_page_count(parsed)}
+    from app.services.parsing.adi_parser import parse_document
+
+    parsed = await parse_document(incoming.read_bytes())
+    return {"page_count": get_page_count(parsed)}

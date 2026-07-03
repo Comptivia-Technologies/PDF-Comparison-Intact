@@ -1,7 +1,7 @@
 from typing import Any
 
 from app.services.ai.providers import suggest_field_rules
-from app.services.parsing.pdf_parser import parse_pdf
+from app.services.parsing.adi_parser import load_or_parse_baseline, parse_document
 from app.services.rules.engine import discover_field_labels, discover_label_starts, extract_field_value
 from app.services.storage.templates import get_template_or_404, load_baseline, load_rules
 
@@ -38,7 +38,7 @@ async def suggest_rules_for_template(slug: str) -> dict[str, Any]:
     get_template_or_404(slug)
     baseline = load_baseline(slug)
     rules = load_rules(slug)
-    parsed = parse_pdf(baseline)
+    parsed = await load_or_parse_baseline(slug, baseline)
     candidates = collect_label_candidates(parsed, rules)
     existing_fields = [r["field"] for r in rules if r.get("field")]
 

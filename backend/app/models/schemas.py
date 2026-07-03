@@ -20,18 +20,10 @@ class DiffClassification(str, Enum):
 
 
 class ComparisonConfig(BaseModel):
-    layers: list[str] = Field(default_factory=lambda: ["text", "layout", "visual", "structural"])
+    layers: list[str] = Field(default_factory=lambda: ["text", "layout", "structural", "visual"])
     ignore_case: bool = False
     ignore_whitespace: bool = False
     position_tolerance_pct: float = 0.5
-    ssim_threshold: float = 0.99
-    phash_max_distance: int = 4
-    compare_page_background: bool = True
-    compare_watermark_band: bool = True
-    watermark_band_y_start_pct: float = 0.25
-    watermark_band_y_end_pct: float = 0.75
-    page_render_zoom: float = 1.25
-    region_render_zoom: float = 1.5
 
 
 class RuleType(str, Enum):

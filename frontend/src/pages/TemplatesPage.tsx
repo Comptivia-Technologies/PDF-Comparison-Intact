@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Plus, Trash2, Upload, FolderOpen, Pencil, Sparkles, Check, X, FileText, ListTree,
 } from 'lucide-react'
 import { api } from '../api/client'
 import type { FieldRule, RuleSuggestion, Template } from '../types'
 import { PageHeader, LoadingSpinner, EmptyState, ConfirmModal } from '../components/UI'
-import { PdfPreviewPanel, PageThumbnailStrip } from '../components/PdfPreviewPanel'
+import { PdfPreviewPanel, PageNavigatorStrip } from '../components/PdfPreviewPanel'
 
 type RulesTab = 'rules' | 'suggestions'
 
@@ -76,10 +76,9 @@ export default function TemplatesPage() {
     }
   }, [selected])
 
-  const baselineImageUrl = useCallback(
-    (p: number, zoom: number) => api.baselineThumbnailUrl(selected?.slug ?? '', p, zoom, baselinePreviewVersion),
-    [selected?.slug, baselinePreviewVersion],
-  )
+  const baselinePdfUrl = selected
+    ? api.baselinePdfUrl(selected.slug, baselinePreviewVersion)
+    : ''
 
   const handleSuggestRules = async () => {
     if (!selected) return
@@ -440,18 +439,17 @@ export default function TemplatesPage() {
                   <div className="flex min-h-0 flex-1 flex-col">
                     <PdfPreviewPanel
                       title="Baseline"
-                      getImageUrl={baselineImageUrl}
+                      pdfUrl={baselinePdfUrl}
                       page={baselinePage}
                       pageCount={baselinePageCount}
                       onPageChange={setBaselinePage}
                       fillHeight
                     />
                   </div>
-                  <PageThumbnailStrip
+                  <PageNavigatorStrip
                     pageCount={baselinePageCount}
                     currentPage={baselinePage}
                     onSelect={setBaselinePage}
-                    thumbnailUrl={(p) => api.baselineThumbnailUrl(selected.slug, p, 0.35, baselinePreviewVersion)}
                   />
                 </div>
 

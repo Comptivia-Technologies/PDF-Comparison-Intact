@@ -1,13 +1,5 @@
 const BASE = '/api'
 
-function imageQuery(zoom?: number, cacheBust?: number): string {
-  const params = new URLSearchParams()
-  if (zoom != null) params.set('zoom', String(zoom))
-  if (cacheBust != null) params.set('t', String(cacheBust))
-  const q = params.toString()
-  return q ? `?${q}` : ''
-}
-
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, options)
   if (!res.ok) {
@@ -93,8 +85,12 @@ export const api = {
   getExportPages: (exportId: string) =>
     request<{ page_count: number }>(`/exports/${encodeURIComponent(exportId)}/pages`),
 
-  baselineThumbnailUrl: (slug: string, page: number, zoom = 1, cacheBust?: number) =>
-    `${BASE}/templates/${encodeURIComponent(slug)}/baseline/thumbnail/${page}${imageQuery(zoom, cacheBust)}`,
+  baselinePdfUrl: (slug: string, cacheBust?: number) => {
+    const params = cacheBust != null ? `?t=${cacheBust}` : ''
+    return `${BASE}/templates/${encodeURIComponent(slug)}/baseline/pdf${params}`
+  },
+
+  exportPdfUrl: (exportId: string) => `${BASE}/exports/${encodeURIComponent(exportId)}/pdf`,
 
   getRules: (slug: string) => request<import('../types').FieldRule[]>(`/templates/${slug}/rules`),
 
@@ -126,8 +122,4 @@ export const api = {
 
   getExports: () => request<import('../types').ExportSummary[]>('/exports'),
   getExport: (exportId: string) => request<import('../types').ComparisonResult>(`/exports/${exportId}`),
-  evidenceUrl: (exportId: string, page: number, zoom = 1.5) =>
-    `${BASE}/exports/${exportId}/evidence/${page}${imageQuery(zoom)}`,
-  thumbnailUrl: (exportId: string, page: number, zoom = 1) =>
-    `${BASE}/exports/${exportId}/thumbnail/${page}${imageQuery(zoom)}`,
 }
