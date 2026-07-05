@@ -1,7 +1,10 @@
 import uuid
+from pathlib import Path
 from typing import Any
 
+from app.core.config import settings
 from app.models.schemas import DiffClassification, DiffSeverity
+from app.services.parsing.figure_crops import compare_figure_crop_similarity
 from app.services.rules.engine import get_zone_rules, _rule_matches_block
 
 
@@ -79,8 +82,9 @@ def _make_visual_diff(
     inc_val: str | None,
     description: str,
     severity: str = DiffSeverity.CRITICAL.value,
+    similarity_score: float | None = None,
 ) -> dict[str, Any]:
-    return {
+    diff: dict[str, Any] = {
         "difference_id": f"d-{uuid.uuid4().hex[:8]}",
         "layer": "visual",
         "severity": severity,
@@ -91,6 +95,9 @@ def _make_visual_diff(
         "incoming_value": inc_val,
         "description": description,
     }
+    if similarity_score is not None:
+        diff["similarity_score"] = round(similarity_score, 4)
+    return diff
 
 
 def compare_figures_layer(
@@ -98,6 +105,9 @@ def compare_figures_layer(
     inc_parsed: dict[str, Any],
     rules: list[dict[str, Any]],
     tolerance_pct: float,
+    *,
+    ref_assets_dir: Path | str | None = None,
+    inc_assets_dir: Path | str | None = None,
 ) -> list[dict[str, Any]]:
     ref_figures = ref_parsed.get("figures") or []
     inc_figures = inc_parsed.get("figures") or []
@@ -179,6 +189,26 @@ def compare_figures_layer(
                         inc_val=inc_caption,
                         description=f"Figure caption changed ({label})",
                         severity=DiffSeverity.WARNING.value,
+                    )
+                )
+
+            similarity = compare_figure_crop_similarity(
+                ref_assets_dir, inc_assets_dir, ref_figure, best_match
+            )
+            if similarity is not None and similarity < settings.visual_similarity_threshold:
+                pct = similarity * 100
+                threshold_pct = settings.visual_similarity_threshold * 100
+                diffs.append(
+                    _make_visual_diff(
+                        page=page_num,
+                        bbox=inc_bbox,
+                        ref_val=label,
+                        inc_val=_figure_label(best_match, 0),
+                        description=(
+                            f"Image content changed ({label}, "
+                            f"similarity {pct:.1f}% < {threshold_pct:.0f}%)"
+                        ),
+                        similarity_score=similarity,
                     )
                 )
 

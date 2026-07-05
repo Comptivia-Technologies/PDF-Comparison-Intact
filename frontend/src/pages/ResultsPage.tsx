@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, AlertTriangle, CheckCircle2, Eye, EyeOff } from 'lucide-react'
+import { ArrowLeft, AlertTriangle, CheckCircle2, Eye, EyeOff, FileText } from 'lucide-react'
 import { api } from '../api/client'
 import type { ComparisonResult, Difference, ExportSummary } from '../types'
 import { PageHeader, StatusBadge, LoadingSpinner } from '../components/UI'
-import { PdfPreviewPanel, PageNavigatorStrip, severityBorderClass, severityRingClass } from '../components/PdfPreviewPanel'
+import { PdfPreviewWithHighlights, DiffValuePair } from '../components/PdfPreviewWithHighlights'
+import { PageNavigatorStrip, severityBorderClass, severityRingClass } from '../components/PdfPreviewPanel'
+import type { DocumentLayout } from '../types'
 
 export default function ResultDetailPage() {
   const { exportId } = useParams()
@@ -15,7 +17,10 @@ export default function ResultDetailPage() {
   const [error, setError] = useState('')
   const [page, setPage] = useState(1)
   const [pageCount, setPageCount] = useState(1)
+  const [baselineLayout, setBaselineLayout] = useState<DocumentLayout | null>(null)
+  const [incomingLayout, setIncomingLayout] = useState<DocumentLayout | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [showPdfComparison, setShowPdfComparison] = useState(false)
   const diffRefs = useRef<Record<string, HTMLDivElement | null>>({})
 
   useEffect(() => {
@@ -29,7 +34,13 @@ export default function ResultDetailPage() {
   useEffect(() => {
     if (!exportId) return
     api.getExportPages(exportId).then((r) => setPageCount(Math.max(1, r.page_count))).catch(() => setPageCount(1))
+    api.getExportLayout(exportId).then(setIncomingLayout).catch(() => setIncomingLayout(null))
   }, [exportId])
+
+  useEffect(() => {
+    if (!result?.slug) return
+    api.getBaselineLayout(result.slug).then(setBaselineLayout).catch(() => setBaselineLayout(null))
+  }, [result?.slug])
 
   const selectedDiff = result?.differences.find((d) => d.difference_id === selectedId) ?? null
 
@@ -70,9 +81,17 @@ export default function ResultDetailPage() {
   const patternViolations = result.summary.pattern_violations
     ?? result.differences.filter((d) => d.classification === 'pattern_mismatch').length
 
+  const highlightDiffs = result.differences.filter((d) => {
+    if (!showIgnored && d.severity === 'ignored') return false
+    return Boolean(d.bbox && d.bbox.length >= 4)
+  })
+
   const selectDiff = (d: Difference) => {
     setSelectedId(d.difference_id)
     setPage(Math.max(1, d.page))
+    if (d.bbox && d.bbox.length >= 4) {
+      setShowPdfComparison(true)
+    }
   }
 
   return (
@@ -115,31 +134,52 @@ export default function ResultDetailPage() {
         </div>
       </div>
 
-      <div className="mb-4 grid gap-4 lg:grid-cols-2">
-        <PdfPreviewPanel
-          title="Baseline"
-          pdfUrl={baselinePdfUrl}
-          page={page}
-          pageCount={pageCount}
-          onPageChange={setPage}
-          maxHeight="calc(100vh - 14rem)"
-        />
-        <PdfPreviewPanel
-          title="Incoming"
-          pdfUrl={incomingPdfUrl}
-          page={page}
-          pageCount={pageCount}
-          onPageChange={setPage}
-          active={!!selectedDiff}
-          maxHeight="calc(100vh - 14rem)"
-        />
+      <div className="mb-4">
+        <button
+          type="button"
+          className="btn-secondary w-full justify-center py-2.5 sm:w-auto"
+          onClick={() => setShowPdfComparison((v) => !v)}
+        >
+          <FileText className="h-4 w-4" />
+          {showPdfComparison ? 'Hide PDF comparison' : 'View PDF comparison'}
+        </button>
       </div>
 
-      <PageNavigatorStrip
-        pageCount={pageCount}
-        currentPage={page}
-        onSelect={setPage}
-      />
+      {showPdfComparison && (
+        <>
+          <div className="mb-4 grid gap-4 lg:grid-cols-2">
+            <PdfPreviewWithHighlights
+              title="Baseline"
+              pdfUrl={baselinePdfUrl}
+              page={page}
+              pageCount={pageCount}
+              pageLayouts={baselineLayout?.pages ?? []}
+              onPageChange={setPage}
+              highlights={highlightDiffs}
+              selectedHighlightId={selectedId}
+              maxHeight="calc(100vh - 14rem)"
+            />
+            <PdfPreviewWithHighlights
+              title="Incoming (changes highlighted)"
+              pdfUrl={incomingPdfUrl}
+              page={page}
+              pageCount={pageCount}
+              pageLayouts={incomingLayout?.pages ?? baselineLayout?.pages ?? []}
+              onPageChange={setPage}
+              highlights={highlightDiffs}
+              selectedHighlightId={selectedId}
+              active={!!selectedDiff}
+              maxHeight="calc(100vh - 14rem)"
+            />
+          </div>
+
+          <PageNavigatorStrip
+            pageCount={pageCount}
+            currentPage={page}
+            onSelect={setPage}
+          />
+        </>
+      )}
 
       <div className="mt-6 card p-0">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-border px-6 py-4">
@@ -193,16 +233,7 @@ export default function ResultDetailPage() {
                   <span className="text-xs text-ink-faint">{d.layer} · page {d.page}</span>
                 </div>
                 <p className="mt-2 text-sm">{d.description}</p>
-                <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-                  <div className="rounded-lg border border-surface-border bg-white/80 p-2">
-                    <span className="text-xs text-ink-faint">Reference</span>
-                    <div className="break-words">{d.reference_value || '—'}</div>
-                  </div>
-                  <div className="rounded-lg border border-surface-border bg-white/80 p-2">
-                    <span className="text-xs text-ink-faint">Incoming</span>
-                    <div className="break-words">{d.incoming_value || '—'}</div>
-                  </div>
-                </div>
+                <DiffValuePair reference={d.reference_value} incoming={d.incoming_value} />
               </div>
             ))
           )}

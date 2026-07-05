@@ -43,6 +43,18 @@ export interface ExportSummary {
   passed: boolean | null
 }
 
+export interface PageLayout {
+  page_number: number
+  width: number
+  height: number
+  unit: string
+}
+
+export interface DocumentLayout {
+  page_count: number
+  pages: PageLayout[]
+}
+
 export interface Difference {
   difference_id: string
   layer: string

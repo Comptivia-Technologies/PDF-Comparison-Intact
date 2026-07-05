@@ -82,8 +82,14 @@ export const api = {
   getBaselinePages: (slug: string) =>
     request<{ page_count: number }>(`/templates/${encodeURIComponent(slug)}/baseline/pages`),
 
+  getBaselineLayout: (slug: string) =>
+    request<import('../types').DocumentLayout>(`/templates/${encodeURIComponent(slug)}/baseline/layout`),
+
   getExportPages: (exportId: string) =>
     request<{ page_count: number }>(`/exports/${encodeURIComponent(exportId)}/pages`),
+
+  getExportLayout: (exportId: string) =>
+    request<import('../types').DocumentLayout>(`/exports/${encodeURIComponent(exportId)}/layout`),
 
   baselinePdfUrl: (slug: string, cacheBust?: number) => {
     const params = cacheBust != null ? `?t=${cacheBust}` : ''

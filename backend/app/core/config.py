@@ -11,6 +11,13 @@ class Settings(BaseSettings):
     azure_di_key: str = ""
     azure_di_model: str = "prebuilt-layout"
 
+    azure_vision_endpoint: str = ""
+    azure_vision_key: str = ""
+    azure_vision_model_version: str = "2023-10-01"
+    # auto = vectorizeImage with analyze tags/objects fallback; embeddings | analyze
+    azure_vision_compare_mode: str = "auto"
+    visual_similarity_threshold: float = 0.85
+
     api_host: str = "0.0.0.0"
     api_port: int = 8000
     cors_origins: str = "http://localhost:5173,http://localhost:3000"

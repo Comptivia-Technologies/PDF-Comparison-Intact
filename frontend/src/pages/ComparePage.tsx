@@ -10,6 +10,7 @@ export default function ComparePage() {
   const [selectedSlug, setSelectedSlug] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [showPreview, setShowPreview] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
@@ -29,8 +30,10 @@ export default function ComparePage() {
   useEffect(() => {
     if (!file) {
       setPreviewUrl(null)
+      setShowPreview(false)
       return
     }
+    setShowPreview(false)
     const url = URL.createObjectURL(file)
     setPreviewUrl(url)
     return () => URL.revokeObjectURL(url)
@@ -52,11 +55,13 @@ export default function ComparePage() {
   const clearFile = (e: React.MouseEvent) => {
     e.stopPropagation()
     setFile(null)
+    setShowPreview(false)
     if (inputRef.current) inputRef.current.value = ''
   }
 
   const handleCompare = async () => {
     if (!file || !selectedSlug) return
+    setShowPreview(false)
     setSubmitting(true)
     setError('')
     setProgress(0)
@@ -133,6 +138,19 @@ export default function ComparePage() {
                       <X className="h-5 w-5" />
                     </button>
                   </div>
+                  {!submitting && (
+                    <button
+                      type="button"
+                      className="btn-secondary mt-4 w-full justify-center py-2 text-sm"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setShowPreview((v) => !v)
+                      }}
+                    >
+                      <FileText className="h-4 w-4" />
+                      {showPreview ? 'Hide PDF preview' : 'Preview uploaded PDF'}
+                    </button>
+                  )}
                 </>
               ) : (
                 <>
@@ -144,11 +162,11 @@ export default function ComparePage() {
             </div>
           </div>
 
-          {file && previewUrl && (
+          {file && showPreview && previewUrl && !submitting && (
             <div className="card p-0 overflow-hidden">
               <div className="flex items-center gap-2 border-b border-surface-border px-4 py-3">
                 <FileText className="h-4 w-4 text-brand" />
-                <span className="text-sm font-semibold">Preview before compare</span>
+                <span className="text-sm font-semibold">Uploaded PDF</span>
               </div>
               <iframe
                 src={previewUrl}

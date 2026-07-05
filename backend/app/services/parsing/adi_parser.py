@@ -307,6 +307,22 @@ def get_page_count(parsed: dict[str, Any]) -> int:
     return int(parsed.get("page_count") or len(parsed.get("pages", [])) or 1)
 
 
+def get_page_layouts(parsed: dict[str, Any]) -> dict[str, Any]:
+    pages: list[dict[str, Any]] = []
+    for index, page in enumerate(parsed.get("pages") or []):
+        pages.append(
+            {
+                "page_number": int(page.get("page_number") or index + 1),
+                "width": float(page.get("width") or 8.5),
+                "height": float(page.get("height") or 11.0),
+                "unit": page.get("unit") or "inch",
+            }
+        )
+    if not pages:
+        pages.append({"page_number": 1, "width": 8.5, "height": 11.0, "unit": "inch"})
+    return {"page_count": get_page_count(parsed), "pages": pages}
+
+
 def adi_cache_path(slug: str) -> Path:
     return template_dir(slug) / ADI_CACHE_FILENAME
 

@@ -15,7 +15,7 @@ from app.models.schemas import (
 )
 from app.services.compare_runner import run_comparison
 from app.services.inbox_processor import process_inbox
-from app.services.parsing.adi_parser import get_page_count, load_adi_cache, load_or_parse_baseline
+from app.services.parsing.adi_parser import get_page_count, get_page_layouts, load_adi_cache, load_or_parse_baseline
 from app.services.rules.suggestions import suggest_rules_for_template
 from app.services.storage.exports import export_file_path, list_exports, load_export
 from app.services.storage.templates import (
@@ -86,6 +86,16 @@ async def get_baseline_pages(slug: str):
     baseline = load_baseline(slug)
     parsed = await load_or_parse_baseline(slug, baseline)
     return {"page_count": get_page_count(parsed)}
+
+
+@router.get("/templates/{slug}/baseline/layout")
+async def get_baseline_layout(slug: str):
+    cached = load_adi_cache(slug)
+    if cached:
+        return get_page_layouts(cached)
+    baseline = load_baseline(slug)
+    parsed = await load_or_parse_baseline(slug, baseline)
+    return get_page_layouts(parsed)
 
 
 @router.get("/templates/{slug}/rules", response_model=list[FieldRule])
@@ -159,3 +169,12 @@ async def get_export_pages(export_id: str):
 
     parsed = await parse_document(incoming.read_bytes())
     return {"page_count": get_page_count(parsed)}
+
+
+@router.get("/exports/{export_id}/layout")
+async def get_export_layout(export_id: str):
+    parsed_path = export_file_path(export_id, "adi_incoming.json")
+    if not parsed_path.is_file():
+        raise HTTPException(status_code=404, detail="Export layout not found")
+    parsed = json.loads(parsed_path.read_text(encoding="utf-8"))
+    return get_page_layouts(parsed)

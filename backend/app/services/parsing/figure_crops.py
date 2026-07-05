@@ -2,6 +2,32 @@ from pathlib import Path
 from typing import Any
 
 from app.services.azure.document_intelligence import AnalyzeResponse, get_figure_png_bytes
+from app.services.azure.vision import compare_image_files, vision_configured
+
+
+def resolve_figure_crop_path(base_dir: Path | str | None, figure: dict[str, Any]) -> Path | None:
+    if not base_dir:
+        return None
+    crop_path = figure.get("crop_path")
+    if not crop_path:
+        return None
+    path = Path(base_dir) / crop_path
+    return path if path.is_file() else None
+
+
+def compare_figure_crop_similarity(
+    ref_assets_dir: Path | str | None,
+    inc_assets_dir: Path | str | None,
+    ref_figure: dict[str, Any],
+    inc_figure: dict[str, Any],
+) -> float | None:
+    if not vision_configured():
+        return None
+    ref_path = resolve_figure_crop_path(ref_assets_dir, ref_figure)
+    inc_path = resolve_figure_crop_path(inc_assets_dir, inc_figure)
+    if not ref_path or not inc_path:
+        return None
+    return compare_image_files(str(ref_path), str(inc_path))
 
 FIGURES_SUBDIR = "figures"
 

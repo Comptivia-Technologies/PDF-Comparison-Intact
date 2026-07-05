@@ -6,7 +6,7 @@ from app.services.ai.providers import generate_comparison_summary
 from app.services.comparison.engine import compare_documents
 from app.services.parsing.adi_parser import get_page_count, load_or_parse_baseline, parse_document
 from app.services.storage.exports import create_export_id, save_export
-from app.services.storage.paths import exports_root
+from app.services.storage.paths import exports_root, template_dir
 from app.services.storage.templates import load_baseline, load_comparison_config, load_rules
 
 
@@ -21,6 +21,12 @@ async def run_comparison(slug: str, incoming_bytes: bytes, incoming_filename: st
 
     ref_parsed = await load_or_parse_baseline(slug, ref_bytes)
     inc_parsed = await parse_document(incoming_bytes, figures_dir=export_path / "figures")
+
+    comparison_cfg = {
+        **comparison_cfg,
+        "ref_figure_assets_dir": str(template_dir(slug)),
+        "inc_figure_assets_dir": str(export_path),
+    }
 
     result = compare_documents(ref_parsed, inc_parsed, rules, comparison_cfg)
     ai_summary = await generate_comparison_summary(result["differences"])

@@ -279,7 +279,14 @@ def compare_documents(
     field_diffs = compare_fields_layer(ref_parsed, inc_parsed, rules, normalize)
     table_diffs = compare_tables_layer(ref_parsed, inc_parsed, normalize)
     figure_diffs = (
-        compare_figures_layer(ref_parsed, inc_parsed, rules, tolerance_pct)
+        compare_figures_layer(
+            ref_parsed,
+            inc_parsed,
+            rules,
+            tolerance_pct,
+            ref_assets_dir=config.get("ref_figure_assets_dir"),
+            inc_assets_dir=config.get("inc_figure_assets_dir"),
+        )
         if "visual" in layers
         else []
     )

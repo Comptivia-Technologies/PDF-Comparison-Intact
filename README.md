@@ -13,7 +13,7 @@ Compare an incoming PDF to a **baseline** template PDF. All document understandi
 | **Structural** | Page count mismatch |
 | **Field** | Label/value pairs from header tables and text blocks; rules control ignore/required/pattern |
 | **Table** | Line-item rows matched by description column; cell-level row diffs |
-| **Visual** | Images/figures/logos via ADI `figures` — missing, added, moved, caption change |
+| **Visual** | ADI `figures` — missing, added, moved, caption change; **image content** via Azure Vision crop similarity |
 | **Text** | Residual paragraph blocks only (boilerplate not covered above) |
 | **Layout** | Position/size deviation between matched residual blocks |
 
@@ -30,13 +30,13 @@ Compare an incoming PDF to a **baseline** template PDF. All document understandi
 - Manual compare upload + inbox folder batch processing
 - Export results to `data/exports/{export_id}/`
 - Optional OpenAI summary and AI rule suggestions
-- PDF preview in the UI (browser native viewer via served PDF files)
+- PDF preview in the UI (browser native viewer via served PDF files; **results page** uses PDF.js with bbox highlight overlays)
 
 ## Not included (removed with ADI-only migration)
 
 - PyMuPDF / local PDF parsing
 - Pixel/perceptual **full-page** comparison (watermarks as faint backgrounds may be missed)
-- PNG thumbnails and evidence overlays with bbox highlights (figure bboxes stored; UI overlay later)
+- PNG thumbnails and evidence overlays with bbox highlights (figure bboxes stored; **results page** draws diff bboxes via PDF.js)
 - opencv, Pillow, numpy, imagehash
 
 ## Folder layout
@@ -193,7 +193,7 @@ result = compare_documents(ref_parsed, inc_parsed, rules, config)
 | 1 | `engine` | Page count check |
 | 2 | `fields.compare_fields_layer()` | For each field (rules + discovered labels): extract value from **key-value tables** and text blocks; apply ignore/required/pattern |
 | 3 | `tables.compare_tables_layer()` | Line-item tables only |
-| 4 | `figures.compare_figures_layer()` | ADI figures: missing / added / moved / caption (zone rules apply) |
+| 4 | `figures.compare_figures_layer()` | ADI figures: missing / added / moved / caption; **content changed** when Vision similarity &lt; threshold |
 | 5 | `engine._compare_residual_blocks()` | Remaining paragraph blocks |
 | 6 | `rules.engine.dedupe_differences()` | Collapse duplicate diffs |
 
@@ -206,6 +206,12 @@ result = compare_documents(ref_parsed, inc_parsed, rules, config)
 ### Step 5 — Export
 
 Writes `data/exports/{export_id}/result.json`, `incoming.pdf`, `adi_incoming.json`, and `figures/*.png` for incoming document figures.
+
+### Figure content comparison (Phase 2)
+
+When `AZURE_VISION_ENDPOINT` and `AZURE_VISION_KEY` are set, matched figure pairs compare saved PNG crops using Azure Vision. Default mode **`auto`**: tries **`retrieval:vectorizeImage`** embeddings (requires a [supported region](https://learn.microsoft.com/en-us/azure/ai-services/computer-vision/overview-image-analysis?tabs=4-0#region-availability) such as East US), then falls back to **Image Analysis** `tags,objects` overlap if embeddings are unavailable (e.g. East US 2). Configure with `AZURE_VISION_COMPARE_MODE` (`auto` | `embeddings` | `analyze`) and `AZURE_VISION_MODEL_VERSION` (default `2023-10-01`). If similarity falls below `VISUAL_SIMILARITY_THRESHOLD` (default `0.85`), a critical visual diff is raised: *Image content changed*.
+
+Requires Phase 1 figure crops on both baseline (`data/templates/{slug}/figures/`) and incoming export.
 
 ### Example result (luxe template)
 
