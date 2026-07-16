@@ -1,0 +1,314 @@
+{
+  "schema_version": 4,
+  "page_count": 1,
+  "pages": [
+    {
+      "page_number": 1,
+      "width": 8.2639,
+      "height": 11.6806,
+      "unit": "inch",
+      "blocks": [
+        {
+          "id": "bdb6697e6",
+          "type": "text",
+          "bbox": [
+            1.0665,
+            0.7099,
+            3.1444,
+            0.951
+          ],
+          "content": "Acme Dynamics Inc.",
+          "words": [],
+          "segments": [
+            {
+              "text": "Acme Dynamics Inc.",
+              "bbox": [
+                1.0665,
+                0.7099,
+                3.1444,
+                0.951
+              ]
+            }
+          ],
+          "font": {},
+          "page_number": 1
+        },
+        {
+          "id": "bb19d909e",
+          "type": "text",
+          "bbox": [
+            6.4578,
+            0.6776,
+            7.7876,
+            0.9547
+          ],
+          "content": "INVOICE",
+          "words": [],
+          "segments": [
+            {
+              "text": "INVOICE",
+              "bbox": [
+                6.4578,
+                0.6776,
+                7.7876,
+                0.9547
+              ]
+            }
+          ],
+          "font": {},
+          "page_number": 1
+        },
+        {
+          "id": "b0589addc",
+          "type": "text",
+          "bbox": [
+            7.216,
+            11.3269,
+            7.8009,
+            11.4522
+          ],
+          "content": "Page 1 of 1",
+          "words": [],
+          "segments": [
+            {
+              "text": "Page 1 of 1",
+              "bbox": [
+                7.216,
+                11.3269,
+                7.8009,
+                11.4522
+              ]
+            }
+          ],
+          "font": {},
+          "page_number": 1
+        }
+      ]
+    }
+  ],
+  "tables": [
+    {
+      "table_index": 0,
+      "page_number": 1,
+      "bbox": [
+        0.4006,
+        1.5838,
+        7.2358,
+        2.4835
+      ],
+      "rows": [
+        {
+          "row_index": 0,
+          "cells": [
+            "BILLED TO",
+            "FROM",
+            "INVOICE DETAILS"
+          ],
+          "bbox": [
+            0.4006,
+            1.5838,
+            7.2358,
+            1.8279
+          ],
+          "page_number": 1
+        },
+        {
+          "row_index": 1,
+          "cells": [
+            "Stark Industries",
+            "Acme Dynamics Inc.",
+            "Invoice No: INV-2026-001"
+          ],
+          "bbox": [
+            0.4006,
+            1.8209,
+            7.2358,
+            2.051
+          ],
+          "page_number": 1
+        },
+        {
+          "row_index": 2,
+          "cells": [
+            "billing@stark.com",
+            "finance@acmedynamics.com",
+            "Date: July 01, 2026"
+          ],
+          "bbox": [
+            0.4006,
+            2.051,
+            7.2358,
+            2.2603
+          ],
+          "page_number": 1
+        },
+        {
+          "row_index": 3,
+          "cells": [
+            "10880 Malibu Point, California",
+            "100 Innovation Way, Tech District",
+            "Due Date: July 15, 2026"
+          ],
+          "bbox": [
+            0.4006,
+            2.2603,
+            7.2358,
+            2.4835
+          ],
+          "page_number": 1
+        }
+      ]
+    },
+    {
+      "table_index": 1,
+      "page_number": 1,
+      "bbox": [
+        0.4716,
+        2.8232,
+        7.7667,
+        5.5996
+      ],
+      "rows": [
+        {
+          "row_index": 0,
+          "cells": [
+            "DESCRIPTION",
+            "QUANTITY",
+            "UNIT PRICE",
+            "AMOUNT"
+          ],
+          "bbox": [
+            0.4792,
+            2.8232,
+            7.7667,
+            3.2533
+          ],
+          "page_number": 1
+        },
+        {
+          "row_index": 1,
+          "cells": [
+            "Cloud Infrastructure Setup",
+            "1",
+            "$4,500.00",
+            "$4,500.00"
+          ],
+          "bbox": [
+            0.4792,
+            3.2457,
+            7.7667,
+            3.6305
+          ],
+          "page_number": 1
+        },
+        {
+          "row_index": 2,
+          "cells": [
+            "Enterprise AWS architecture configuration and provisioning.",
+            "",
+            "",
+            ""
+          ],
+          "bbox": [
+            0.4792,
+            3.6305,
+            7.7667,
+            3.97
+          ],
+          "page_number": 1
+        },
+        {
+          "row_index": 3,
+          "cells": [
+            "AI Model Optimization Fine-tuning deep learning models for high-throughput deployment.",
+            "2",
+            "$2,500.00",
+            "$5,000.00"
+          ],
+          "bbox": [
+            0.4792,
+            3.97,
+            7.7667,
+            4.8753
+          ],
+          "page_number": 1
+        },
+        {
+          "row_index": 5,
+          "cells": [
+            "Technical Support Retainer 24/7 dedicated engineering team access - July 2026.",
+            "1",
+            "$1,200.00",
+            "$1,200.00"
+          ],
+          "bbox": [
+            0.4716,
+            4.8753,
+            7.7667,
+            5.5996
+          ],
+          "page_number": 1
+        }
+      ]
+    },
+    {
+      "table_index": 2,
+      "page_number": 1,
+      "bbox": [
+        0.3912,
+        5.9099,
+        7.84,
+        7.0384
+      ],
+      "rows": [
+        {
+          "row_index": 0,
+          "cells": [
+            "Payment Methods / Notes",
+            "Subtotal",
+            "$10,700.00"
+          ],
+          "bbox": [
+            0.3988,
+            5.9099,
+            7.84,
+            6.1825
+          ],
+          "page_number": 1
+        },
+        {
+          "row_index": 1,
+          "cells": [
+            "Please transfer the total amount to Bank Account US-89-3182-2b6c-1092 within 14 days.",
+            "Tax (10%)",
+            "$1,070.00"
+          ],
+          "bbox": [
+            0.3988,
+            6.1522,
+            7.84,
+            6.5536
+          ],
+          "page_number": 1
+        },
+        {
+          "row_index": 2,
+          "cells": [
+            "Thank you for choosing Acme Dynamics. We appreciate your partnership!",
+            "Total Due",
+            "$11,770.00"
+          ],
+          "bbox": [
+            0.3912,
+            6.5233,
+            7.84,
+            7.0384
+          ],
+          "page_number": 1
+        }
+      ]
+    }
+  ],
+  "figures": [],
+  "source": "azure_document_intelligence"
+}

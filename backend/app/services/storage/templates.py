@@ -1,5 +1,6 @@
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ from app.services.storage.paths import (
     BASELINE_FILENAME,
     META_FILENAME,
     RULES_FILENAME,
+    ensure_inbox_year_dirs,
     inbox_dir,
     template_dir,
     templates_root,
@@ -131,7 +133,7 @@ def create_template(slug: str, content: bytes, name: str | None = None) -> Templ
 
     folder.mkdir(parents=True, exist_ok=True)
     baseline.write_bytes(content)
-    inbox_dir(slug).mkdir(parents=True, exist_ok=True)
+    ensure_inbox_year_dirs(slug, datetime.now().year)
 
     display_name = (name or "").strip() or _slug_display_name(slug)
     (folder / META_FILENAME).write_text(json.dumps({"name": display_name}, indent=2), encoding="utf-8")

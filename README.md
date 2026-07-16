@@ -48,7 +48,10 @@ data/
     adi_cache.json     # cached ADI parse of baseline (auto-generated, schema v3)
     rules.json         # field / zone rules
     meta.json          # display name
-  inbox/{slug}/        # drop PDFs, then POST /api/inbox/process
+  inbox/{slug}/        # year/month subfolders — drop PDFs, process from Templates → Inbox tab
+    {year}/{01..12}/   # e.g. data/inbox/luxe/2026/06/
+      *.pdf
+      processed.log    # audit trail (no .processed rename)
   exports/{export_id}/
     result.json
     incoming.pdf
@@ -81,7 +84,8 @@ OPENAI_API_KEY=          # optional
 | GET/POST/DELETE | `/api/templates/{slug}/rules` | Manage rules |
 | POST | `/api/templates/{slug}/rules/suggest` | AI/heuristic rule suggestions |
 | POST | `/api/compare?slug=` | Upload and compare (ADI on incoming) |
-| POST | `/api/inbox/process` | Process inbox PDFs |
+| POST | `/api/inbox/process?year=&month=` | Process pending inbox PDFs for a month |
+| GET | `/api/templates/{slug}/inbox?year=&month=` | List files + processed.log for a month |
 | GET | `/api/exports` | List results |
 | GET | `/api/exports/{id}` | Comparison result |
 | GET | `/api/exports/{id}/pdf` | Download incoming PDF |
@@ -113,7 +117,7 @@ Open http://localhost:5173
 2. Add field rules manually or via **AI Suggest**
 3. Compare an incoming PDF (ADI analyzes incoming; baseline uses cache)
 4. Review differences: critical / warning / ignored / validation
-5. Optional: drop files in `data/inbox/{slug}/` and call inbox process
+5. Optional: drop files in `data/inbox/{slug}/{year}/{month}/` and use **Templates → Inbox** to process
 
 ## Cost note
 

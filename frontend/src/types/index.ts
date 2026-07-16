@@ -1,3 +1,42 @@
+export interface InboxFileEntry {
+  filename: string
+  sha256: string
+  size_bytes: number
+  status: 'pending' | 'processed'
+}
+
+export interface InboxLogLine {
+  processed_at: string
+  filename: string
+  sha256: string
+  export_id: string | null
+  status: string
+  error: string | null
+}
+
+export interface InboxStatus {
+  slug: string
+  year: number
+  month: number
+  folder_path: string
+  pending_count: number
+  file_count: number
+  files: InboxFileEntry[]
+  log: InboxLogLine[]
+}
+
+export interface InboxProcessResult {
+  inbox_root: string
+  year: number
+  month: number
+  processed_count: number
+  skipped_count: number
+  error_count: number
+  processed: { slug: string; filename: string; export_id: string; passed?: boolean }[]
+  skipped: { slug: string; filename: string; reason: string }[]
+  errors: { slug: string; filename: string; error: string }[]
+}
+
 export interface Template {
   slug: string
   name: string

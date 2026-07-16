@@ -126,6 +126,17 @@ export const api = {
 
   compareWithProgress,
 
+  getInboxStatus: (slug: string, year: number, month: number) =>
+    request<import('../types').InboxStatus>(
+      `/templates/${encodeURIComponent(slug)}/inbox?year=${year}&month=${month}`,
+    ),
+
+  processInbox: (slug: string, year: number, month: number) =>
+    request<import('../types').InboxProcessResult>(
+      `/inbox/process?slug=${encodeURIComponent(slug)}&year=${year}&month=${month}`,
+      { method: 'POST' },
+    ),
+
   getExports: () => request<import('../types').ExportSummary[]>('/exports'),
   getExport: (exportId: string) => request<import('../types').ComparisonResult>(`/exports/${exportId}`),
 }

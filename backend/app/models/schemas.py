@@ -103,9 +103,40 @@ class ComparisonResult(BaseModel):
     evidence: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class InboxFileEntry(BaseModel):
+    filename: str
+    sha256: str
+    size_bytes: int
+    status: str
+
+
+class InboxLogLine(BaseModel):
+    processed_at: str
+    filename: str
+    sha256: str
+    export_id: str | None = None
+    status: str
+    error: str | None = None
+
+
+class InboxStatusResponse(BaseModel):
+    slug: str
+    year: int
+    month: int
+    folder_path: str
+    pending_count: int
+    file_count: int
+    files: list[InboxFileEntry]
+    log: list[InboxLogLine]
+
+
 class InboxProcessResult(BaseModel):
     inbox_root: str
+    year: int
+    month: int
     processed_count: int
+    skipped_count: int = 0
     error_count: int
     processed: list[dict[str, Any]]
+    skipped: list[dict[str, Any]] = Field(default_factory=list)
     errors: list[dict[str, Any]]

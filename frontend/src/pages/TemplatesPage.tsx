@@ -1,13 +1,35 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
-  Plus, Trash2, Upload, FolderOpen, Pencil, Sparkles, Check, X, FileText, ListTree,
+  Plus, Trash2, Upload, FolderOpen, Pencil, Sparkles, Check, X, FileText, ListTree, Inbox, Play, RefreshCw,
 } from 'lucide-react'
 import { api } from '../api/client'
-import type { FieldRule, RuleSuggestion, Template } from '../types'
+import type { FieldRule, InboxStatus, RuleSuggestion, Template } from '../types'
 import { PageHeader, LoadingSpinner, EmptyState, ConfirmModal } from '../components/UI'
 import { PdfPreviewPanel, PageNavigatorStrip } from '../components/PdfPreviewPanel'
 
-type RulesTab = 'rules' | 'suggestions'
+type RulesTab = 'rules' | 'suggestions' | 'inbox'
+
+const MONTHS = [
+  { value: 1, label: 'January' },
+  { value: 2, label: 'February' },
+  { value: 3, label: 'March' },
+  { value: 4, label: 'April' },
+  { value: 5, label: 'May' },
+  { value: 6, label: 'June' },
+  { value: 7, label: 'July' },
+  { value: 8, label: 'August' },
+  { value: 9, label: 'September' },
+  { value: 10, label: 'October' },
+  { value: 11, label: 'November' },
+  { value: 12, label: 'December' },
+]
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`
+}
 
 export default function TemplatesPage() {
   const [templates, setTemplates] = useState<Template[]>([])
@@ -44,8 +66,28 @@ export default function TemplatesPage() {
   const [suggesting, setSuggesting] = useState(false)
   const [dismissedSuggestions, setDismissedSuggestions] = useState<Set<string>>(new Set())
   const [includedSuggestionPatterns, setIncludedSuggestionPatterns] = useState<Set<string>>(new Set())
+  const currentYear = new Date().getFullYear()
+  const [inboxYear, setInboxYear] = useState(currentYear)
+  const [inboxMonth, setInboxMonth] = useState(new Date().getMonth() + 1)
+  const [inboxStatus, setInboxStatus] = useState<InboxStatus | null>(null)
+  const [inboxLoading, setInboxLoading] = useState(false)
+  const [inboxProcessing, setInboxProcessing] = useState(false)
+  const [inboxMessage, setInboxMessage] = useState('')
 
   const loadTemplates = () => api.getTemplates().then(setTemplates)
+
+  const loadInbox = async () => {
+    if (!selected) return
+    setInboxLoading(true)
+    try {
+      const status = await api.getInboxStatus(selected.slug, inboxYear, inboxMonth)
+      setInboxStatus(status)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load inbox')
+    } finally {
+      setInboxLoading(false)
+    }
+  }
 
   useEffect(() => {
     loadTemplates().finally(() => setLoading(false))
@@ -71,10 +113,28 @@ export default function TemplatesPage() {
       setDismissedSuggestions(new Set())
       setIncludedSuggestionPatterns(new Set())
       setRulesTab('rules')
+      setInboxMessage('')
     } else {
       setRules([])
     }
   }, [selected])
+
+  useEffect(() => {
+    if (!selected) {
+      setInboxStatus(null)
+      return
+    }
+    setInboxLoading(true)
+    api.getInboxStatus(selected.slug, inboxYear, inboxMonth)
+      .then(setInboxStatus)
+      .catch((e) => {
+        setInboxStatus(null)
+        if (rulesTab === 'inbox') {
+          setError(e instanceof Error ? e.message : 'Failed to load inbox')
+        }
+      })
+      .finally(() => setInboxLoading(false))
+  }, [selected, inboxYear, inboxMonth, rulesTab])
 
   const baselinePdfUrl = selected
     ? api.baselinePdfUrl(selected.slug, baselinePreviewVersion)
@@ -95,6 +155,27 @@ export default function TemplatesPage() {
       setError(e instanceof Error ? e.message : 'Failed to suggest rules')
     } finally {
       setSuggesting(false)
+    }
+  }
+
+  const handleProcessInbox = async () => {
+    if (!selected) return
+    setInboxProcessing(true)
+    setInboxMessage('')
+    setError('')
+    try {
+      const result = await api.processInbox(selected.slug, inboxYear, inboxMonth)
+      const parts = [
+        `${result.processed_count} processed`,
+        result.skipped_count ? `${result.skipped_count} skipped` : null,
+        result.error_count ? `${result.error_count} failed` : null,
+      ].filter(Boolean)
+      setInboxMessage(parts.join(', '))
+      await loadInbox()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Inbox processing failed')
+    } finally {
+      setInboxProcessing(false)
     }
   }
 
@@ -487,9 +568,26 @@ export default function TemplatesPage() {
                         </span>
                       )}
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setRulesTab('inbox')}
+                      className={`flex flex-1 items-center justify-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition ${
+                        rulesTab === 'inbox'
+                          ? 'border-brand text-brand'
+                          : 'border-transparent text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      <Inbox className="h-4 w-4" />
+                      Inbox
+                      {inboxStatus && inboxStatus.pending_count > 0 && rulesTab !== 'inbox' && (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                          {inboxStatus.pending_count}
+                        </span>
+                      )}
+                    </button>
                   </div>
 
-                  {rulesTab === 'rules' ? (
+                  {rulesTab === 'rules' && (
                     <div className="flex min-h-0 flex-1 flex-col">
                       <div className="shrink-0 border-b border-surface-border p-4">
                         <div className="flex gap-2">
@@ -574,7 +672,9 @@ export default function TemplatesPage() {
                         )}
                       </div>
                     </div>
-                  ) : (
+                  )}
+
+                  {rulesTab === 'suggestions' && (
                     <div className="flex min-h-0 flex-1 flex-col">
                       <div className="shrink-0 border-b border-surface-border p-4">
                         <button
@@ -680,6 +780,144 @@ export default function TemplatesPage() {
                               </li>
                             ))}
                           </ul>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {rulesTab === 'inbox' && (
+                    <div className="flex min-h-0 flex-1 flex-col">
+                      <div className="shrink-0 space-y-3 border-b border-surface-border p-4">
+                        <p className="text-xs text-ink-faint">
+                          Drop PDFs into the month folder on disk, then process pending files here.
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="label">Year</label>
+                            <select
+                              className="input py-2"
+                              value={inboxYear}
+                              onChange={(e) => setInboxYear(Number(e.target.value))}
+                            >
+                              {[currentYear - 1, currentYear, currentYear + 1].map((y) => (
+                                <option key={y} value={y}>{y}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="label">Month</label>
+                            <select
+                              className="input py-2"
+                              value={inboxMonth}
+                              onChange={(e) => setInboxMonth(Number(e.target.value))}
+                            >
+                              {MONTHS.map((m) => (
+                                <option key={m.value} value={m.value}>{m.label}</option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                        {inboxStatus && (
+                          <p className="truncate font-mono text-[11px] text-ink-faint">{inboxStatus.folder_path}</p>
+                        )}
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            className="btn-primary flex-1 py-2"
+                            disabled={inboxProcessing || inboxLoading || !inboxStatus?.pending_count}
+                            onClick={handleProcessInbox}
+                          >
+                            <Play className="h-4 w-4" />
+                            {inboxProcessing ? 'Processing…' : `Process pending (${inboxStatus?.pending_count ?? 0})`}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-secondary px-3 py-2"
+                            disabled={inboxLoading || inboxProcessing}
+                            onClick={loadInbox}
+                            title="Refresh"
+                          >
+                            <RefreshCw className={`h-4 w-4 ${inboxLoading ? 'animate-spin' : ''}`} />
+                          </button>
+                        </div>
+                        {inboxMessage && (
+                          <p className="text-xs font-medium text-emerald-700">{inboxMessage}</p>
+                        )}
+                      </div>
+
+                      <div className="flex-1 overflow-y-auto p-3">
+                        {inboxLoading && !inboxStatus ? (
+                          <div className="flex justify-center py-12"><LoadingSpinner /></div>
+                        ) : (
+                          <>
+                            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-faint">Files</p>
+                            {!inboxStatus?.files.length ? (
+                              <p className="px-2 py-6 text-center text-sm text-ink-faint">No PDFs in this folder yet.</p>
+                            ) : (
+                              <ul className="mb-5 space-y-1.5">
+                                {inboxStatus.files.map((f) => (
+                                  <li
+                                    key={`${f.filename}-${f.sha256}`}
+                                    className="flex items-center gap-2 rounded-lg border border-surface-border px-3 py-2"
+                                  >
+                                    <FileText className="h-4 w-4 shrink-0 text-ink-faint" />
+                                    <div className="min-w-0 flex-1">
+                                      <p className="truncate text-sm font-medium text-ink">{f.filename}</p>
+                                      <p className="text-xs text-ink-faint">{formatBytes(f.size_bytes)}</p>
+                                    </div>
+                                    <span
+                                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                                        f.status === 'pending'
+                                          ? 'bg-amber-100 text-amber-800'
+                                          : 'bg-emerald-100 text-emerald-800'
+                                      }`}
+                                    >
+                                      {f.status}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+
+                            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-faint">processed.log</p>
+                            {!inboxStatus?.log.length ? (
+                              <p className="px-2 py-4 text-center text-sm text-ink-faint">No runs recorded yet.</p>
+                            ) : (
+                              <ul className="space-y-1.5">
+                                {inboxStatus.log.map((entry, i) => (
+                                  <li
+                                    key={`${entry.processed_at}-${entry.filename}-${i}`}
+                                    className="rounded-lg border border-surface-border bg-canvas/40 px-3 py-2 text-xs"
+                                  >
+                                    <div className="flex items-start justify-between gap-2">
+                                      <span className="font-medium text-ink">{entry.filename}</span>
+                                      <span
+                                        className={`shrink-0 rounded px-1.5 py-0.5 font-semibold uppercase ${
+                                          entry.status === 'success'
+                                            ? 'bg-emerald-100 text-emerald-800'
+                                            : 'bg-red-100 text-red-800'
+                                        }`}
+                                      >
+                                        {entry.status}
+                                      </span>
+                                    </div>
+                                    <p className="mt-1 text-ink-faint">{entry.processed_at}</p>
+                                    {entry.export_id && (
+                                      <Link
+                                        to={`/results/${entry.export_id}`}
+                                        className="mt-1 inline-block text-brand hover:underline"
+                                      >
+                                        View result
+                                      </Link>
+                                    )}
+                                    {entry.error && (
+                                      <p className="mt-1 text-red-700">{entry.error}</p>
+                                    )}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>

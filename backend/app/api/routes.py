@@ -9,12 +9,13 @@ from app.models.schemas import (
     FieldRule,
     FieldRuleCreate,
     InboxProcessResult,
+    InboxStatusResponse,
     RuleSuggestResponse,
     TemplateInfo,
     TemplateNameUpdate,
 )
 from app.services.compare_runner import run_comparison
-from app.services.inbox_processor import process_inbox
+from app.services.inbox_processor import get_inbox_status, process_inbox
 from app.services.parsing.adi_parser import get_page_count, get_page_layouts, load_adi_cache, load_or_parse_baseline
 from app.services.rules.suggestions import suggest_rules_for_template
 from app.services.storage.exports import export_file_path, list_exports, load_export
@@ -126,10 +127,21 @@ async def compare(slug: str, file: UploadFile = File(...)):
     return await run_comparison(slug, content, file.filename or "incoming.pdf")
 
 
+@router.get("/templates/{slug}/inbox", response_model=InboxStatusResponse)
+async def get_template_inbox(slug: str, year: int, month: int):
+    """List PDFs and processed.log entries for data/inbox/{slug}/{year}/{month}/."""
+    return get_inbox_status(slug, year, month)
+
+
 @router.post("/inbox/process", response_model=InboxProcessResult)
-async def process_inbox_files(slug: str | None = None, filename: str | None = None):
-    """Process pending PDFs in data/inbox/{slug}/. Omit slug to process all templates."""
-    return await process_inbox(slug, filename)
+async def process_inbox_files(
+    year: int,
+    month: int,
+    slug: str | None = None,
+    filename: str | None = None,
+):
+    """Process pending PDFs in data/inbox/{slug}/{year}/{month}/. Omit slug to process all templates."""
+    return await process_inbox(slug, year, month, filename)
 
 
 @router.get("/exports", response_model=list[ExportSummary])

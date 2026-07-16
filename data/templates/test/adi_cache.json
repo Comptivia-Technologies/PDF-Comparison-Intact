@@ -1,0 +1,349 @@
+{
+  "schema_version": 4,
+  "page_count": 1,
+  "pages": [
+    {
+      "page_number": 1,
+      "width": 8.2639,
+      "height": 11.6806,
+      "unit": "inch",
+      "blocks": [
+        {
+          "id": "bf354dc02",
+          "type": "text",
+          "bbox": [
+            1.0755,
+            6.0171,
+            4.6742,
+            6.3409
+          ],
+          "content": "Notes Thank you for your business. Payment due within 14 days.",
+          "words": [],
+          "segments": [
+            {
+              "text": "Notes Thank you for your business. Payment due within 14 days.",
+              "bbox": [
+                1.0755,
+                6.0171,
+                4.6742,
+                6.3409
+              ]
+            }
+          ],
+          "font": {},
+          "page_number": 1
+        },
+        {
+          "id": "b487772e6",
+          "type": "text",
+          "bbox": [
+            5.8794,
+            2.3576,
+            7.3122,
+            2.8395
+          ],
+          "content": "Invoice: INV-2026-104 Date: 07 Jul 2026 Due: 21 Jul 2026",
+          "words": [],
+          "segments": [
+            {
+              "text": "Invoice: INV-2026-104 Date: 07 Jul 2026 Due: 21 Jul 2026",
+              "bbox": [
+                5.8794,
+                2.3576,
+                7.3122,
+                2.8395
+              ]
+            }
+          ],
+          "font": {},
+          "page_number": 1
+        },
+        {
+          "id": "bbc980afe",
+          "type": "text",
+          "bbox": [
+            1.6515,
+            1.195,
+            2.3616,
+            1.6023
+          ],
+          "content": "LUXE Creative Studio",
+          "words": [],
+          "segments": [
+            {
+              "text": "LUXE Creative Studio",
+              "bbox": [
+                1.6515,
+                1.195,
+                2.3616,
+                1.6023
+              ]
+            }
+          ],
+          "font": {},
+          "page_number": 1
+        },
+        {
+          "id": "bd744dab1",
+          "type": "text",
+          "bbox": [
+            2.0881,
+            2.5789,
+            3.1178,
+            2.8135
+          ],
+          "content": "INVOICE",
+          "words": [],
+          "segments": [
+            {
+              "text": "INVOICE",
+              "bbox": [
+                2.0881,
+                2.5789,
+                3.1178,
+                2.8135
+              ]
+            }
+          ],
+          "font": {},
+          "page_number": 1
+        },
+        {
+          "id": "b283c5c7e",
+          "type": "text",
+          "bbox": [
+            1.2555,
+            1.2738,
+            1.3917,
+            1.455
+          ],
+          "content": "L",
+          "words": [],
+          "segments": [
+            {
+              "text": "L",
+              "bbox": [
+                1.2555,
+                1.2738,
+                1.3917,
+                1.455
+              ]
+            }
+          ],
+          "font": {},
+          "page_number": 1
+        }
+      ]
+    }
+  ],
+  "tables": [
+    {
+      "table_index": 0,
+      "page_number": 1,
+      "bbox": [
+        0.8644,
+        3.0271,
+        7.3883,
+        3.8565
+      ],
+      "rows": [
+        {
+          "row_index": 0,
+          "cells": [
+            "Bill To",
+            "From"
+          ],
+          "bbox": [
+            0.8644,
+            3.0271,
+            7.3816,
+            3.2698
+          ],
+          "page_number": 1
+        },
+        {
+          "row_index": 1,
+          "cells": [
+            "John Smith",
+            "LUXE Creative Studio"
+          ],
+          "bbox": [
+            0.8644,
+            3.2698,
+            7.3883,
+            3.4923
+          ],
+          "page_number": 1
+        },
+        {
+          "row_index": 2,
+          "cells": [
+            "Acme Holdings",
+            "123 Business Ave"
+          ],
+          "bbox": [
+            0.8644,
+            3.4923,
+            7.3883,
+            3.6609
+          ],
+          "page_number": 1
+        },
+        {
+          "row_index": 3,
+          "cells": [
+            "New York",
+            "hello@luxe.example"
+          ],
+          "bbox": [
+            0.8644,
+            3.6609,
+            7.3883,
+            3.8565
+          ],
+          "page_number": 1
+        }
+      ]
+    },
+    {
+      "table_index": 1,
+      "page_number": 1,
+      "bbox": [
+        0.8714,
+        3.9895,
+        7.3939,
+        5.7399
+      ],
+      "rows": [
+        {
+          "row_index": 0,
+          "cells": [
+            "Description",
+            "Qty",
+            "Unit",
+            "Amount"
+          ],
+          "bbox": [
+            0.8781,
+            3.9895,
+            7.3939,
+            4.2386
+          ],
+          "page_number": 1
+        },
+        {
+          "row_index": 1,
+          "cells": [
+            "Brand Identity",
+            "1",
+            "$850",
+            "$850"
+          ],
+          "bbox": [
+            0.8781,
+            4.2386,
+            7.3872,
+            4.4944
+          ],
+          "page_number": 1
+        },
+        {
+          "row_index": 2,
+          "cells": [
+            "Website Design",
+            "1",
+            "$1200",
+            "$1200"
+          ],
+          "bbox": [
+            0.8781,
+            4.4944,
+            7.3872,
+            4.7435
+          ],
+          "page_number": 1
+        },
+        {
+          "row_index": 3,
+          "cells": [
+            "Hosting",
+            "12",
+            "$20",
+            "$240"
+          ],
+          "bbox": [
+            0.8714,
+            4.7435,
+            7.3872,
+            4.9859
+          ],
+          "page_number": 1
+        },
+        {
+          "row_index": 4,
+          "cells": [
+            "",
+            "",
+            "Subtotal",
+            "$2290"
+          ],
+          "bbox": [
+            0.8714,
+            4.9859,
+            7.3872,
+            5.2417
+          ],
+          "page_number": 1
+        },
+        {
+          "row_index": 5,
+          "cells": [
+            "",
+            "",
+            "Tax (10%)",
+            "$229"
+          ],
+          "bbox": [
+            0.8714,
+            5.2417,
+            7.3872,
+            5.4975
+          ],
+          "page_number": 1
+        },
+        {
+          "row_index": 6,
+          "cells": [
+            "",
+            "",
+            "Total",
+            "$2519"
+          ],
+          "bbox": [
+            0.8714,
+            5.4908,
+            7.3872,
+            5.7399
+          ],
+          "page_number": 1
+        }
+      ]
+    }
+  ],
+  "figures": [
+    {
+      "figure_index": 0,
+      "id": "1.1",
+      "page_number": 1,
+      "bbox": [
+        1.1324,
+        1.1344,
+        2.3723,
+        1.6157
+      ],
+      "caption": null,
+      "crop_path": "figures/1.1.png"
+    }
+  ],
+  "source": "azure_document_intelligence"
+}
