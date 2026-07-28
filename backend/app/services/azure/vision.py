@@ -5,6 +5,7 @@ import urllib.error
 import urllib.request
 
 from app.core.config import settings
+from app.services.azure.credentials import get_bearer_token, uses_entra_auth
 
 logger = logging.getLogger(__name__)
 
@@ -14,7 +15,13 @@ ANALYZE_FALLBACK_FEATURES = "tags,objects"
 
 
 def vision_configured() -> bool:
-    return bool(settings.azure_vision_endpoint and settings.azure_vision_key)
+    if not settings.azure_vision_endpoint.strip():
+        return False
+    if uses_entra_auth():
+        from app.services.azure.credentials import entra_configured
+
+        return entra_configured()
+    return bool(settings.azure_vision_key.strip())
 
 
 def cosine_similarity(vector_a: list[float], vector_b: list[float]) -> float:
@@ -29,10 +36,12 @@ def cosine_similarity(vector_a: list[float], vector_b: list[float]) -> float:
 
 
 def _vision_headers(content_type: str) -> dict[str, str]:
-    return {
-        "Content-Type": content_type,
-        "Ocp-Apim-Subscription-Key": settings.azure_vision_key,
-    }
+    headers = {"Content-Type": content_type}
+    if uses_entra_auth():
+        headers["Authorization"] = f"Bearer {get_bearer_token()}"
+    else:
+        headers["Ocp-Apim-Subscription-Key"] = settings.azure_vision_key.strip()
+    return headers
 
 
 def _read_http_error_body(exc: urllib.error.HTTPError) -> str:

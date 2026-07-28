@@ -8,10 +8,10 @@ from azure.ai.documentintelligence.models import (
     AnalyzeOutputOption,
     AnalyzeResult,
 )
-from azure.core.credentials import AzureKeyCredential
 from fastapi import HTTPException
 
 from app.core.config import settings
+from app.services.azure.credentials import get_di_credential
 
 
 @dataclass
@@ -22,14 +22,9 @@ class AnalyzeResponse:
 
 
 def _get_client() -> DocumentIntelligenceClient:
-    if not settings.azure_di_endpoint or not settings.azure_di_key:
-        raise HTTPException(
-            status_code=503,
-            detail="Azure Document Intelligence is not configured. Set AZURE_DI_ENDPOINT and AZURE_DI_KEY.",
-        )
     return DocumentIntelligenceClient(
         endpoint=settings.azure_di_endpoint.rstrip("/"),
-        credential=AzureKeyCredential(settings.azure_di_key),
+        credential=get_di_credential(),
     )
 
 

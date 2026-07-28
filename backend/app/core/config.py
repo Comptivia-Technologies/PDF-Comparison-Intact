@@ -7,6 +7,12 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
 
+    # key = subscription keys (Ocp-Apim-Subscription-Key); entra = App Registration / Bearer token
+    azure_auth_mode: str = "key"
+    azure_tenant_id: str = ""
+    azure_client_id: str = ""
+    azure_client_secret: str = ""
+
     azure_di_endpoint: str = ""
     azure_di_key: str = ""
     azure_di_model: str = "prebuilt-layout"

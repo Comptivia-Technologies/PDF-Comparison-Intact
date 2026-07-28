@@ -63,14 +63,24 @@ data/
 Copy `.env.example` to `.env`:
 
 ```env
+# Entra ID (App Registration) — recommended
+AZURE_AUTH_MODE=entra
+AZURE_TENANT_ID=your-tenant-id
+AZURE_CLIENT_ID=your-app-client-id
+AZURE_CLIENT_SECRET=your-client-secret
+
 AZURE_DI_ENDPOINT=https://your-resource.cognitiveservices.azure.com/
-AZURE_DI_KEY=your-key
 AZURE_DI_MODEL=prebuilt-layout
+
+# Optional Vision (same entra credentials; assign Cognitive Services User on Vision resource)
+AZURE_VISION_ENDPOINT=https://your-vision.cognitiveservices.azure.com/
 
 OPENAI_API_KEY=          # optional
 ```
 
-**Azure DI is required.** Comparisons fail with HTTP 503 if not configured.
+Legacy key auth: set `AZURE_AUTH_MODE=key` and provide `AZURE_DI_KEY` / `AZURE_VISION_KEY`.
+
+**Azure DI is required.** Service principal needs **Cognitive Services User** on each resource. Comparisons fail with HTTP 503 if not configured.
 
 ## API
 
@@ -94,7 +104,7 @@ Docs: http://localhost:8000/docs
 
 ## Packages
 
-**Backend:** fastapi, uvicorn, pydantic, azure-ai-documentintelligence, azure-core, openai (optional)
+**Backend:** fastapi, uvicorn, pydantic, azure-ai-documentintelligence, azure-identity, azure-core, openai (optional)
 
 **Frontend:** react, vite, tailwindcss
 
@@ -213,7 +223,7 @@ Writes `data/exports/{export_id}/result.json`, `incoming.pdf`, `adi_incoming.jso
 
 ### Figure content comparison (Phase 2)
 
-When `AZURE_VISION_ENDPOINT` and `AZURE_VISION_KEY` are set, matched figure pairs compare saved PNG crops using Azure Vision. Default mode **`auto`**: tries **`retrieval:vectorizeImage`** embeddings (requires a [supported region](https://learn.microsoft.com/en-us/azure/ai-services/computer-vision/overview-image-analysis?tabs=4-0#region-availability) such as East US), then falls back to **Image Analysis** `tags,objects` overlap if embeddings are unavailable (e.g. East US 2). Configure with `AZURE_VISION_COMPARE_MODE` (`auto` | `embeddings` | `analyze`) and `AZURE_VISION_MODEL_VERSION` (default `2023-10-01`). If similarity falls below `VISUAL_SIMILARITY_THRESHOLD` (default `0.85`), a critical visual diff is raised: *Image content changed*.
+When `AZURE_VISION_ENDPOINT` is set (and auth is configured), matched figure pairs compare saved PNG crops using Azure Vision. Default mode **`auto`**: tries **`retrieval:vectorizeImage`** embeddings (requires a [supported region](https://learn.microsoft.com/en-us/azure/ai-services/computer-vision/overview-image-analysis?tabs=4-0#region-availability) such as East US), then falls back to **Image Analysis** `tags,objects` overlap if embeddings are unavailable (e.g. East US 2). Configure with `AZURE_VISION_COMPARE_MODE` (`auto` | `embeddings` | `analyze`) and `AZURE_VISION_MODEL_VERSION` (default `2023-10-01`). If similarity falls below `VISUAL_SIMILARITY_THRESHOLD` (default `0.85`), a critical visual diff is raised: *Image content changed*.
 
 Requires Phase 1 figure crops on both baseline (`data/templates/{slug}/figures/`) and incoming export.
 
