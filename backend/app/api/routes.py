@@ -14,6 +14,7 @@ from app.models.schemas import (
     TemplateInfo,
     TemplateNameUpdate,
 )
+from app.services.ai.providers import ai_configured
 from app.services.compare_runner import run_comparison
 from app.services.inbox_processor import get_inbox_status, process_inbox
 from app.services.parsing.adi_parser import get_page_count, get_page_layouts, load_adi_cache, load_or_parse_baseline
@@ -111,6 +112,14 @@ async def create_rule(slug: str, payload: FieldRuleCreate):
 
 @router.post("/templates/{slug}/rules/suggest", response_model=RuleSuggestResponse)
 async def suggest_rules(slug: str):
+    if not ai_configured():
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Azure OpenAI is required for rule suggestions. "
+                "Set AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_DEPLOYMENT."
+            ),
+        )
     return await suggest_rules_for_template(slug)
 
 

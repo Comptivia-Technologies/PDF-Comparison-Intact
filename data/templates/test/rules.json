@@ -1,1 +1,11 @@
-[]
+[
+  {
+    "rule_type": "field",
+    "field": "Date",
+    "priority": 10,
+    "is_active": true,
+    "page": 1,
+    "ignore_dynamic": true,
+    "required": false
+  }
+]

@@ -1,27 +1,63 @@
 import json
+import logging
 from typing import Any
 
-from openai import AsyncOpenAI
+from azure.identity import get_bearer_token_provider
+from fastapi import HTTPException
+from openai import AsyncAzureOpenAI, AsyncOpenAI
 
 from app.core.config import settings
+from app.services.azure.credentials import COGNITIVE_SERVICES_SCOPE, entra_configured, get_azure_credential, uses_entra_auth
 from app.services.rules.engine import infer_pattern_from_sample
 
-DYNAMIC_HINTS = (
-    "name", "date", "number", "num", "#", "phone", "email", "address",
-    "claim", "policy", "invoice", "account", "birth", "dob", "ssn", "amount",
-    "total", "reference", "ref", "customer", "client", "patient", "member", "id",
-)
+logger = logging.getLogger(__name__)
 
-STATIC_HINTS = (
-    "terms", "condition", "copyright", "disclaimer", "notice", "rights reserved",
-    "confidential", "page ", "continued",
-)
+_client: AsyncAzureOpenAI | AsyncOpenAI | None = None
 
 
-def _get_client() -> AsyncOpenAI | None:
-    if not settings.openai_api_key:
-        return None
-    return AsyncOpenAI(api_key=settings.openai_api_key)
+def ai_configured() -> bool:
+    if settings.azure_openai_endpoint.strip() and settings.azure_openai_deployment.strip():
+        return uses_entra_auth() and entra_configured()
+    return bool(settings.openai_api_key.strip())
+
+
+def _chat_deployment() -> str:
+    if settings.azure_openai_deployment.strip():
+        return settings.azure_openai_deployment.strip()
+    return settings.openai_model
+
+
+def _get_client() -> AsyncAzureOpenAI | AsyncOpenAI | None:
+    global _client
+    if _client is not None:
+        return _client
+
+    endpoint = settings.azure_openai_endpoint.strip()
+    deployment = settings.azure_openai_deployment.strip()
+    if endpoint and deployment:
+        if not uses_entra_auth() or not entra_configured():
+            logger.warning("Azure OpenAI endpoint set but Entra ID is not configured")
+            return None
+        try:
+            token_provider = get_bearer_token_provider(
+                get_azure_credential(),
+                COGNITIVE_SERVICES_SCOPE,
+            )
+            _client = AsyncAzureOpenAI(
+                azure_endpoint=endpoint.rstrip("/"),
+                api_version=settings.azure_openai_api_version.strip() or "2024-08-01-preview",
+                azure_ad_token_provider=token_provider,
+            )
+            return _client
+        except Exception as exc:
+            logger.warning("Failed to initialize Azure OpenAI client: %s", exc)
+            return None
+
+    if settings.openai_api_key.strip():
+        _client = AsyncOpenAI(api_key=settings.openai_api_key.strip())
+        return _client
+
+    return None
 
 
 def _suggestion_pattern(item: dict[str, Any], candidate: dict[str, Any]) -> str | None:
@@ -29,36 +65,6 @@ def _suggestion_pattern(item: dict[str, Any], candidate: dict[str, Any]) -> str 
     if isinstance(raw, str) and raw.strip():
         return raw.strip()
     return infer_pattern_from_sample(candidate.get("sample_value"), candidate["field"])
-
-
-def _heuristic_suggest(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    results: list[dict[str, Any]] = []
-    for candidate in candidates:
-        field = candidate["field"]
-        field_lower = field.lower()
-        if any(hint in field_lower for hint in STATIC_HINTS):
-            continue
-        matched = [h for h in DYNAMIC_HINTS if h in field_lower or (h == "#" and "#" in field)]
-        if not matched:
-            continue
-        confidence = min(0.92, 0.55 + len(matched) * 0.12)
-        pattern = infer_pattern_from_sample(candidate.get("sample_value"), field)
-        reason = f"Label looks like a per-document field ({', '.join(matched[:3])})"
-        if pattern:
-            reason += f"; suggested pattern from sample"
-        results.append(
-            {
-                "field": field,
-                "reason": reason,
-                "confidence": round(confidence, 2),
-                "page": candidate.get("page"),
-                "sample_value": candidate.get("sample_value"),
-                "pattern": pattern,
-                "source": "heuristic",
-            }
-        )
-    results.sort(key=lambda item: (-item["confidence"], item["field"]))
-    return results
 
 
 def _enrich_suggestion(item: dict[str, Any], candidate_map: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
@@ -97,7 +103,13 @@ async def suggest_field_rules(
     candidate_map = {c["field"].lower(): c for c in candidates}
     client = _get_client()
     if not client:
-        return _heuristic_suggest(candidates), "heuristic"
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Azure OpenAI is required for rule suggestions. "
+                "Set AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_DEPLOYMENT."
+            ),
+        )
 
     system = (
         "You suggest dynamic field ignore rules for a PDF template comparison system. "
@@ -118,7 +130,7 @@ async def suggest_field_rules(
 
     try:
         response = await client.chat.completions.create(
-            model=settings.openai_model,
+            model=_chat_deployment(),
             messages=[
                 {"role": "system", "content": system},
                 {"role": "user", "content": json.dumps(payload)},
@@ -135,11 +147,10 @@ async def suggest_field_rules(
                 suggestions.append(enriched)
         if suggestions:
             suggestions.sort(key=lambda s: (-(s.get("confidence") or 0), s["field"]))
-            return suggestions, "ai"
-    except (json.JSONDecodeError, KeyError, TypeError, Exception):
-        pass
-
-    return _heuristic_suggest(candidates), "heuristic"
+        return suggestions, "ai"
+    except (json.JSONDecodeError, KeyError, TypeError, Exception) as exc:
+        logger.warning("AI rule suggestion failed: %s", exc)
+        raise HTTPException(status_code=502, detail="AI rule suggestion failed") from exc
 
 
 async def generate_comparison_summary(differences: list[dict[str, Any]]) -> str:
@@ -173,10 +184,11 @@ async def generate_comparison_summary(differences: list[dict[str, Any]]) -> str:
 
     try:
         response = await client.chat.completions.create(
-            model=settings.openai_model,
+            model=_chat_deployment(),
             messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
             temperature=0,
         )
         return response.choices[0].message.content or fallback
-    except Exception:
+    except Exception as exc:
+        logger.warning("AI comparison summary failed: %s", exc)
         return fallback

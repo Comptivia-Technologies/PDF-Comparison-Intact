@@ -704,8 +704,8 @@ export default function TemplatesPage() {
                         {suggestSource && !suggesting && (
                           <p className="mt-2 text-center text-xs text-ink-faint">
                             {visibleSuggestions.length === 0
-                              ? `No suggestions (${suggestSource === 'ai' ? 'OpenAI' : 'heuristics'})`
-                              : `Via ${suggestSource === 'ai' ? 'OpenAI' : 'keyword heuristics'}`}
+                              ? 'No suggestions from the model'
+                              : 'Suggested by Azure OpenAI'}
                           </p>
                         )}
                       </div>

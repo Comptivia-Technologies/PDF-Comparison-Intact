@@ -1,13 +1,23 @@
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+def _project_root() -> Path:
+    return Path(__file__).resolve().parents[3]
 
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=str(_project_root() / ".env"),
+        extra="ignore",
+    )
+
+    # Legacy direct OpenAI (optional fallback)
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
 
-    # key = subscription keys (Ocp-Apim-Subscription-Key); entra = App Registration / Bearer token
+    # key = subscription keys; entra = App Registration / Bearer token
     azure_auth_mode: str = "key"
     azure_tenant_id: str = ""
     azure_client_id: str = ""
@@ -20,9 +30,13 @@ class Settings(BaseSettings):
     azure_vision_endpoint: str = ""
     azure_vision_key: str = ""
     azure_vision_model_version: str = "2023-10-01"
-    # auto = vectorizeImage with analyze tags/objects fallback; embeddings | analyze
     azure_vision_compare_mode: str = "auto"
     visual_similarity_threshold: float = 0.85
+
+    # Azure OpenAI (Entra ID) — deployment name, not model SKU name
+    azure_openai_endpoint: str = ""
+    azure_openai_deployment: str = ""
+    azure_openai_api_version: str = "2024-08-01-preview"
 
     api_host: str = "0.0.0.0"
     api_port: int = 8000

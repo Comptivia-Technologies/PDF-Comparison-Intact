@@ -61,7 +61,7 @@ class RuleSuggestion(BaseModel):
     page: int | None = None
     sample_value: str | None = None
     pattern: str | None = None
-    source: str = "heuristic"
+    source: str = "ai"
 
 
 class RuleSuggestResponse(BaseModel):

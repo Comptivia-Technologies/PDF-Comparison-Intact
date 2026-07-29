@@ -26,7 +26,7 @@ Compare an incoming PDF to a **baseline** template PDF. All document understandi
 
 ### Other features
 
-- Template management (baseline upload, rules, AI/heuristic rule suggestions)
+- Template management (baseline upload, rules, AI rule suggestions)
 - Manual compare upload + inbox folder batch processing
 - Export results to `data/exports/{export_id}/`
 - Optional OpenAI summary and AI rule suggestions
@@ -72,10 +72,15 @@ AZURE_CLIENT_SECRET=your-client-secret
 AZURE_DI_ENDPOINT=https://your-resource.cognitiveservices.azure.com/
 AZURE_DI_MODEL=prebuilt-layout
 
-# Optional Vision (same entra credentials; assign Cognitive Services User on Vision resource)
+# Optional Vision (same Entra credentials; Cognitive Services User on Vision resource)
 AZURE_VISION_ENDPOINT=https://your-vision.cognitiveservices.azure.com/
 
-OPENAI_API_KEY=          # optional
+# Optional Azure OpenAI (Cognitive Services OpenAI User on OpenAI resource)
+AZURE_OPENAI_ENDPOINT=https://your-resource.openai.azure.com/
+AZURE_OPENAI_DEPLOYMENT=gpt-4.1-mini
+AZURE_OPENAI_API_VERSION=2024-08-01-preview
+
+OPENAI_API_KEY=          # optional legacy fallback only
 ```
 
 Legacy key auth: set `AZURE_AUTH_MODE=key` and provide `AZURE_DI_KEY` / `AZURE_VISION_KEY`.
@@ -92,7 +97,7 @@ Legacy key auth: set `AZURE_AUTH_MODE=key` and provide `AZURE_DI_KEY` / `AZURE_V
 | GET | `/api/templates/{slug}/baseline/pdf` | Download baseline PDF |
 | GET | `/api/templates/{slug}/baseline/pages` | Page count |
 | GET/POST/DELETE | `/api/templates/{slug}/rules` | Manage rules |
-| POST | `/api/templates/{slug}/rules/suggest` | AI/heuristic rule suggestions |
+| POST | `/api/templates/{slug}/rules/suggest` | AI rule suggestions (requires Azure OpenAI) |
 | POST | `/api/compare?slug=` | Upload and compare (ADI on incoming) |
 | POST | `/api/inbox/process?year=&month=` | Process pending inbox PDFs for a month |
 | GET | `/api/templates/{slug}/inbox?year=&month=` | List files + processed.log for a month |
